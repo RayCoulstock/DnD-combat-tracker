@@ -6,6 +6,37 @@ import {waitFor} from './player-client.ts'
 import {blankDungeon} from '../../shared/dungeon.ts'
 import {accountFixture as fixture} from './player-fixture.ts'
 const password='Player Account Fixture Password 2055!'
+test('DM reset links preserve the existing account and membership, expire, and work once', async t => {
+ const f=await fixture(t),player=await f.player(),recipient=await f.player(),invitation=await f.invitation(),email=randomUUID()+'@example.test'
+ const initial=await player.request('/auth/player-register',{email,password,displayName:'Returning player',token:invitation.token},201)
+ const route=f.path+'/members/'+initial.membershipId+'/password-reset'
+ const getToken=async()=>new URLSearchParams(new URL((await f.dm.request(route,{},201)).url).hash.slice(1)).get('reset')!
+ const newPassword='A different fixture password 2056!'
+ const redeem=(token:string,status:number|number[])=>recipient.request('/auth/password-reset',{token,password:newPassword},status)
+ await player.request(route,{},403)
+ const expired=await getToken()
+ await f.pool.query('UPDATE player_password_resets SET expires_at=now() WHERE membership_id=$1',[initial.membershipId])
+ await redeem(expired,403)
+ const replaced=await getToken(),token=await getToken()
+ assert.notEqual((await f.pool.query('SELECT token_hash FROM player_password_resets')).rows[0].token_hash,token)
+ await redeem(replaced,403)
+ const alternate=await f.player()
+ const race=await Promise.all([redeem(token,[200,403]),alternate.request('/auth/password-reset',{token,password:newPassword},[200,403])])
+ assert.equal(race.filter(result=>result.ok).length,1)
+ await redeem(token,403)
+ assert.equal((await player.request('/session')).account,null)
+ assert.equal((await recipient.request('/session')).account,null)
+ await recipient.request('/auth/login',{email,password},401)
+ const restored=await recipient.request('/auth/login',{email,password:newPassword})
+ assert.equal(restored.actor.id,initial.membershipId)
+ assert.equal(restored.account.id,initial.account.id)
+ const outside=await getToken()
+ const second=await f.dm.request('/campaigns',{name:'Another campaign'},201)
+ const invite=await f.dm.request('/campaigns/'+second.id+'/invitations',{},201)
+ await recipient.request('/invitations/accept',{token:new URLSearchParams(new URL(invite.url).hash.slice(1)).get('invite')})
+ await f.dm.request(route,{},403)
+ await redeem(outside,403)
+})
 test('A invitation-only account creation validates tokens atomically, hashes passwords and prevents replay/concurrent redemption',async t=>{
  const f=await fixture(t),p=await f.player(),email=randomUUID()+'@example.test',body={email,password,displayName:'Player'}
  await p.request('/auth/register',{email,password},403);await p.request('/auth/player-register',body,403)

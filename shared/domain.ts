@@ -275,7 +275,7 @@ export interface SessionState {
 export function acceptsSessionState(previous: SessionState | null, next: SessionState, campaignId: string): boolean {
   return next.campaignId === campaignId && (!previous || previous.campaignId !== campaignId || next.revision >= previous.revision)
 }
-export interface Member { id: string; displayName: string; connected: boolean }
+export interface Member { id: string; displayName: string; connected: boolean; accountLinked?: boolean }
 export type CommandResult = { ok: true; revision: number; duplicate: boolean;groupResult?:GroupInsertionResult } | { ok: false; error: { code: string; message: string };groupResult?:GroupInsertionResult }
 export interface ServerEvents {
   'session.state': (state: SessionState) => void
