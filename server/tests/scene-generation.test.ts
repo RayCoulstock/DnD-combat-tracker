@@ -8,9 +8,10 @@ import { io, type Socket } from 'socket.io-client'
 import { createApplication } from '../app.ts'
 import { migrate } from '../migrate.ts'
 import { mergeMapSnapshot, importEncounter, type GameCommand, type Snapshot, type CommandResult, type ClientEvents, type ServerEvents } from '../../shared/domain.ts'
-import { coordinateSceneGeneration } from '../../shared/sceneGenerationCoordinator.ts'
 import { sceneGenerationSpecSchema } from '../../shared/sceneGeneration.ts'
 import { fullMask } from '../../shared/fog.ts'
+import { isScenery } from '../../shared/scenery.ts'
+import type { DungeonMap } from '../../shared/dungeon.ts'
 const origin='http://localhost:5173'
 async function waitFor(condition:()=>boolean){const end=Date.now()+8000;while(!condition()){if(Date.now()>end)throw Error('Scene snapshot did not converge');await new Promise(resolve=>setTimeout(resolve,20))}}
 class Client{
@@ -33,8 +34,7 @@ class Client{
     assert.equal(result.ok,accepted,JSON.stringify(result));if(result.ok)await waitFor(()=>this.snapshot!.revision>=result.revision);return result
   }
 }
-// Exercises canonical compatibility through existing map commands, not a new scene acceptance protocol.
-test('combined B/C canonical output retains multiplayer authority, receipts, history, fog and restart', { timeout: 90000 }, async () => {
+test('published scene preview applies with library models, multiplayer authority, receipts, fog and restart', { timeout: 90000 }, async () => {
   assert.ok(process.env.DATABASE_URL, 'Use a disposable development PostgreSQL database.')
   const admin = new pg.Pool({ connectionString: process.env.DATABASE_URL }), schema = `scene_${randomUUID().replaceAll('-', '')}`
   await admin.query(`CREATE SCHEMA ${schema}`)
@@ -59,18 +59,34 @@ test('combined B/C canonical output retains multiplayer authority, receipts, his
     const prior = structuredClone(dm.snapshot!.state.dungeonMap), depth = dm.snapshot!.state.mapUndoDepth!
     const spec = sceneGenerationSpecSchema.parse(JSON.parse(readFileSync(new URL('../../shared/fixtures/scene-generation-v1.json', import.meta.url), 'utf8')))
     spec.zones[0].effects = ['campfire', 'magical-motes']
-    const document = coordinateSceneGeneration(spec, { manifest: { version: 1, assets: [], effects: ['campfire', 'magical-motes'] } }).document
-    const envelope = { commandId: randomUUID(), encounterId: dm.snapshot!.encounterId, revision: dm.snapshot!.revision, command: { type: 'map.load' as const, document } }
+    const assetId = randomUUID()
+    // The renderer is covered separately. A ready library record exercises matching and reference persistence here.
+    await pool.query(`INSERT INTO assets_3d (id,owner_id,name,category,tags,presentation,file_name,file_size,content_type,format,storage_key,content_hash,upload_status,metrics)
+      VALUES ($1,$2,'Warehouse crate','furniture','["storage"]','{}','crate.glb',24,'model/gltf-binary','glb',$3,$3,'ready','{}')`,
+      [assetId, dm.snapshot!.actor.id, assetId])
+    const previewRequest = { spec, encounterId: dm.snapshot!.encounterId, mapRevision: dm.snapshot!.state.mapRevision! }
+    await player.api(`${path}/maps/scene-preview`, previewRequest, 403)
+    const first = await dm.api(`${path}/maps/scene-preview`, previewRequest)
+    assert.deepEqual(dm.snapshot!.state.dungeonMap, prior)
+    await pool.query('UPDATE assets_3d SET revision=revision+1 WHERE id=$1', [assetId])
+    await dm.command({ type: 'map.scene.apply', ...previewRequest, fingerprint: first.fingerprint }, false)
+    const { fingerprint, document } = await dm.api(`${path}/maps/scene-preview`, previewRequest) as { fingerprint: string; document: DungeonMap }
+    assert.ok(document.props.filter(isScenery).some(prop => prop.assetId === assetId && prop.fitToCell))
+    const command = { type: 'map.scene.apply' as const, ...previewRequest, fingerprint }
+    await player.command(command, false)
+    const envelope = { commandId: randomUUID(), encounterId: dm.snapshot!.encounterId, revision: dm.snapshot!.revision, command }
     const emit = () => new Promise<CommandResult>(resolve => dm.socket!.emit('game.command', envelope, resolve))
     const accepted = await emit(); assert.equal(accepted.ok, true)
     await waitFor(() => dm.snapshot!.revision === envelope.revision + 1 && player.snapshot!.revision === dm.snapshot!.revision)
     const duplicate = await emit(); assert.ok(duplicate.ok && duplicate.duplicate)
     assert.equal(dm.snapshot!.state.mapUndoDepth, depth + 1)
     assert.deepEqual(dm.snapshot!.state.dungeonMap, document)
+    assert.equal((await pool.query('SELECT 1 FROM encounter_scenery_asset_references WHERE encounter_id=$1 AND asset_id=$2', [envelope.encounterId, assetId])).rowCount, 1)
     assert.equal(player.snapshot!.state.dungeonMap!.environmentalEffects!.effects.length, 0)
     assert.equal(player.snapshot!.state.dungeonMap!.lighting!.sources!.length, 0)
     const stale = await new Promise<CommandResult>(resolve => dm.socket!.emit('game.command', { ...envelope, commandId: randomUUID() }, resolve))
     assert.ok(!stale.ok && stale.error.code === 'CONFLICT')
+    await dm.command(command, false)
     await player.command({ type: 'map.load', document }, false)
     await dm.command({ type: 'map.undo' }); assert.deepEqual(dm.snapshot!.state.dungeonMap, prior)
     await dm.command({ type: 'map.redo' }); assert.deepEqual(dm.snapshot!.state.dungeonMap, document)
@@ -92,6 +108,7 @@ test('combined B/C canonical output retains multiplayer authority, receipts, his
     const exported = await dm.api(`${path}/export`)
     assert.deepEqual(importEncounter(exported).dungeonMap, dm.snapshot!.state.dungeonMap)
     const saved = await dm.api(`${path}/maps`, { name: 'Combined template', encounterId: dm.snapshot!.encounterId, encounterRevision: dm.snapshot!.revision }, 201)
+    assert.equal((await pool.query('SELECT 1 FROM template_scenery_asset_references WHERE template_id=$1 AND asset_id=$2', [saved.id, assetId])).rowCount, 1)
     const other = await dm.api('/campaigns', { name: 'Isolated campaign' }, 201)
     await dm.api(`/campaigns/${other.id}/maps/${saved.id}`, undefined, 403)
     const persisted = structuredClone(dm.snapshot!.state.dungeonMap), historyDepth = dm.snapshot!.state.mapUndoDepth

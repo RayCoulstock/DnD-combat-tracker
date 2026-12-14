@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { blankDungeon, canonicalWall, readDungeon, themes, type DungeonMap } from './dungeon.ts'
+import { blankDungeon, canonicalWall, readDungeon, themes, type DungeonMap, type propTypes } from './dungeon.ts'
 export const generationOptionsSchema = z.object({
   width: z.number().int().min(6).max(50), height: z.number().int().min(6).max(50),
   roomCount: z.number().int().min(1).max(25), minRoomSize: z.number().int().min(3).max(20), maxRoomSize: z.number().int().min(3).max(30),
@@ -7,6 +7,12 @@ export const generationOptionsSchema = z.object({
 }).strict().refine(o => o.minRoomSize <= o.maxRoomSize, 'Minimum room size cannot exceed maximum.')
 export type GenerationOptions = z.infer<typeof generationOptionsSchema>
 export interface Room { x: number; z: number; width: number; height: number }
+const newThemes = {
+  'dwarven-forge': { floor: 'stone', accent: 'lava', props: ['anvil', 'brazier', 'barrel'] },
+  'haunted-crypt': { floor: 'stone', accent: 'dirt', props: ['pillar', 'chest', 'brazier'] },
+  'forest-ruins': { floor: 'grass', accent: 'stone', props: ['rock', 'pillar', 'torch'] },
+  'arcane-sanctum': { floor: 'stone', accent: 'wood', props: ['pillar', 'table', 'brazier'] },
+} satisfies Partial<Record<typeof themes[number], { floor: DungeonMap['floors'][number]['type']; accent: DungeonMap['floors'][number]['type']; props: typeof propTypes[number][] }>>
 function hash(text: string) { let h = 2166136261; for (const c of text) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619) } return h >>> 0 }
 export function generateLayout(input: unknown): { document: DungeonMap; rooms: Room[] } {
   const o = generationOptionsSchema.parse(input)
@@ -24,7 +30,8 @@ export function generateLayout(input: unknown): { document: DungeonMap; rooms: R
   const map = blankDungeon(`generated-${hash(JSON.stringify(o)).toString(16)}`, `${o.theme}: ${o.seed}`, o.width, o.height)
   map.theme = o.theme
   const cells = new Map<string, DungeonMap['floors'][number]>()
-  const material = () => o.theme === 'cavern' ? (random() < .3 ? 'stone' : 'dirt') : o.theme === 'mining-outpost' && random() < .4 ? 'wood' : 'stone'
+  const theme = o.theme in newThemes ? newThemes[o.theme as keyof typeof newThemes] : undefined
+  const material = () => theme ? (random() < .25 ? theme.accent : theme.floor) : o.theme === 'cavern' ? (random() < .3 ? 'stone' : 'dirt') : o.theme === 'mining-outpost' && random() < .4 ? 'wood' : 'stone'
   const add = (x: number, z: number) => { if (x >= 1 && z >= 1 && x < o.width - 1 && z < o.height - 1 && !cells.has(`${x}:${z}`)) cells.set(`${x}:${z}`, { x, z, type: material() }) }
   const rooms: Room[] = []
   const slots = Array.from({ length: layout.cols * layout.rows }, (_, i) => i)
@@ -70,7 +77,7 @@ export function generateLayout(input: unknown): { document: DungeonMap; rooms: R
       const wall = entrances[int(0, entrances.length - 1)]; walls.set(wall.id, wall)
       map.doors.push({ id: `door-${index}`, wallId: wall.id, state: 'closed' })
     }
-    const palette = o.theme === 'cavern' ? ['rock'] as const : o.theme === 'mining-outpost' ? ['crate','barrel','pillar','anvil'] as const : ['pillar','crate'] as const
+    const palette = theme?.props ?? (o.theme === 'cavern' ? ['rock'] as const : o.theme === 'mining-outpost' ? ['crate','barrel','pillar','anvil'] as const : ['pillar','crate'] as const)
     map.props.push({ id: `prop-${index}`, type: palette[int(0, palette.length - 1)], position: { x: room.x + 1, z: room.z + 1 }, rotation: (int(0,3) * 90) as 0 | 90 | 180 | 270 })
   }
   map.floors = [...cells.values()].sort((a,b) => a.z - b.z || a.x - b.x)

@@ -12,6 +12,7 @@ import { z } from 'zod'
 import {tacticalCommands,tacticalRecordSchema,activeTactical,assertTacticalBounds,type TacticalRecord} from './tactical.ts'
 import { miniatureSchema } from './miniatures.ts'
 import { generationOptionsSchema, generateDungeon } from './generator.ts'
+import { applySceneSchema } from './sceneGeneration.ts'
 import { dungeonSchema, editMap, emptyHistory, mapCommandSchemas, type DungeonMap, type MapCommand, type MapHistory } from './dungeon.ts'
 import { createBattleMapState, isGridPosition, normalizeBattleMap, reconcileBattleMap } from '../src/mapState.ts'
 
@@ -66,6 +67,7 @@ export const commandSchema = z.discriminatedUnion('type', [
   z.object({type:z.literal('library.add'),entryId:z.uuid(),instanceId:z.uuid(),useSavedState:z.boolean().default(true),allowDuplicate:z.boolean().default(false),floorId:z.string().min(1).max(100).optional(),destination:z.object({x:z.number().int(),z:z.number().int()}).strict().optional()}).strict(),
   z.object({type:z.literal('library.state.save'),combatantId:idSchema,expectedRevision:z.number().int().nonnegative(),conditions:z.array(z.string().max(100)).max(50)}).strict(),
   z.object({ type: z.literal('map.generate'), options: generationOptionsSchema }).strict(),
+  applySceneSchema,
   z.object({type:z.literal('combatant.transition.use'),...target,transitionId:z.string().min(1).max(100),from:z.enum(['source','destination']),allowRemoteSource:z.boolean().default(false),allowOccupied:z.boolean().default(false)}).strict(),
   z.object({type:z.literal('combatant.floor.transfer'),...target,floorId:z.string().min(1).max(100),destination:z.object({x:z.number().int(),z:z.number().int()}).strict()}).strict(),
   z.object({ type: z.literal('token.move'), ...target, destination: z.object({ x: z.number().int(), z: z.number().int() }).strict() }).strict(),
@@ -122,6 +124,7 @@ function applyCommandCore(state: EncounterState, actor: Actor, command: GameComm
   if ('combatantId' in command && !c) throw new DomainError('NOT_FOUND', 'Combatant not found.')
   const update = (patch: Partial<Combatant>) => ({ ...state, combatants: state.combatants.map(item => item === c ? { ...item, ...patch } : item) })
   switch (command.type) {
+    case 'map.scene.apply': throw new DomainError('INVALID', 'Scene commands require server persistence.')
     case 'group.add':
     case 'library.add': case 'library.state.save': throw new DomainError('INVALID','Library commands require server persistence.')
     case 'combatant.transition.use': {

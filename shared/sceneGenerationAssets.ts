@@ -134,7 +134,7 @@ export const placeSceneAssets: SceneGenerationStage = (input, context, original)
       const candidates: Cell[] = []
       for (let z = room.z; z < room.z + room.height; z++) for (let x = room.x; x < room.x + room.width; x++) candidates.push({ x, z })
       for (const [dressingIndex, dressing] of zone.dressing.entries()) {
-        const asset = manifest.assets.find(a => a.tags.includes(dressing.tag))
+        const asset = manifest.assets.find(a => a.tags.some(tag => tag.toLowerCase() === dressing.tag.toLowerCase()))
         const count = { sparse: 1, balanced: 2, dense: 4 }[dressing.density]
         for (let ordinal = 0; ordinal < count; ordinal++) {
           if (sceneryCount + additions >= spec.budget.scenery || level.props.length >= 200) { diagnostics.push({ code: 'budget-reduced', zoneId: zone.id }); break }
@@ -150,7 +150,7 @@ export const placeSceneAssets: SceneGenerationStage = (input, context, original)
           if (!position) continue
           const cells = sceneFootprintCells(position, useAsset ? asset!.footprint : { width: 1, height: 1 })
           cells.forEach(p => { occupied.add(key(p)); if (!useAsset || asset!.blocking) blocked.add(key(p)) })
-          if (useAsset) level.props.push({ id, type: 'asset', assetId: asset!.id, position, rotation: 0, scale: 1, verticalOffset: 0, visible: true, label: dressing.tag, category: 'decoration' })
+          if (useAsset) level.props.push({ id, type: 'asset', assetId: asset!.id, position, rotation: 0, scale: 1, verticalOffset: 0, visible: true, label: dressing.tag, category: 'decoration', fitToCell: true })
           else level.props.push({ id, type: dressing.fallback, position, rotation: 0 })
           ids.add(id); additions++
         }

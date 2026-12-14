@@ -29,6 +29,9 @@ function layout(spec: SceneGenerationSpec): DungeonMap {
     const options = { ...spec.options, seed: index ? `${spec.options.seed}:floor:${floor.id}` : spec.options.seed }
     // Derivation can exceed the legacy seed limit; reject rather than truncate/collide.
     const { document, rooms } = generateLayout(options)
+    // The legacy decoration sits at (+1,+1), which is the reserved centre of a 3×3 room.
+    const centres = new Set(rooms.map(room => `${room.x + Math.floor(room.width / 2)}:${room.z + Math.floor(room.height / 2)}`))
+    document.props = document.props.filter(prop => !centres.has(`${prop.position.x}:${prop.position.z}`))
     if (!index) { mapId = document.id; mapName = document.name }
     if (spec.zones.some(zone => zone.floorId === floor.id && !rooms[zone.roomIndex])) throw new Error('Unresolved room zone.')
     const { schemaVersion, ...geometry } = document

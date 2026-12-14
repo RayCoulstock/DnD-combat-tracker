@@ -5,7 +5,7 @@ import { floorTypes, propTypes, type DungeonMap } from './dungeon.ts'
 import { transitionSchema } from './transitions.ts'
 import { environmentSchema } from './lighting.ts'
 
-// Planning contracts only. These are not a second map format or a GameCommand.
+// Scene generation realizes a proposal into the existing DungeonMap format.
 const count = (max: number) => z.number().int().min(0).max(max)
 export const sceneGenerationBudgetSchema = z.object({
   scenery: count(100), effects: count(64), lights: count(32),
@@ -76,6 +76,12 @@ export const sceneGenerationSpecSchema = z.object({
   if (s.floors.some(f => !reachable.has(f.id))) invalid('Every floor requires a route from the primary floor.')
 })
 export type SceneGenerationSpec = z.infer<typeof sceneGenerationSpecSchema>
+export const scenePreviewRequestSchema = z.object({
+  spec: sceneGenerationSpecSchema, encounterId: z.uuid(), mapRevision: z.number().int().nonnegative(),
+}).strict()
+export const applySceneSchema = scenePreviewRequestSchema.extend({
+  type: z.literal('map.scene.apply'), fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+})
 export const sceneGenerationStages = ['layout', 'zones', 'placement', 'validation', 'canonical'] as const
 
 // Server builds this from owner-authorized ready/valid assets, never from a proposal.
@@ -97,6 +103,9 @@ export interface SceneGenerationResult {
   document: DungeonMap
   diagnostics: { code: 'asset-fallback' | 'effect-omitted' | 'budget-reduced'; zoneId?: string }[]
 }
-// B/C implement pure deterministic stages against this seam after contract approval.
-// No executor is registered by 6.4A; legacy generateDungeon remains authoritative.
+export interface ScenePreview extends SceneGenerationResult {
+  fingerprint?: string
+  encounterId?: string
+  mapRevision?: number
+}
 export type SceneGenerationStage = (spec: SceneGenerationSpec, context: SceneGenerationContext, document: DungeonMap) => SceneGenerationResult

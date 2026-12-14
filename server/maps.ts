@@ -6,9 +6,24 @@ import { syncTemplateScenery } from './scenery.ts'
 import { authorize, loadState } from './game.ts'
 import { DomainError, type Actor } from '../shared/domain.ts'
 import { readDungeon } from '../shared/dungeon.ts'
+import { scenePreviewRequestSchema } from '../shared/sceneGeneration.ts'
+import { realizeEncounterScene } from './scene-generation.ts'
 const name = z.string().trim().min(1).max(150)
 const saveSchema = z.object({ name, encounterId: z.uuid(), encounterRevision: z.number().int().nonnegative(), revision: z.number().int().positive().optional() }).strict()
 export function registerMapRoutes(app: Express, pool: Pool, requireDM: (req: Request) => Actor) {
+  app.post('/api/campaigns/:campaignId/maps/scene-preview', async (req, res) => {
+    const actor = requireDM(req), campaignId = z.uuid().parse(req.params.campaignId)
+    const { encounterId, mapRevision, spec } = scenePreviewRequestSchema.parse(req.body)
+    const preview = await transaction(pool, async db => {
+      await db.query('SELECT id FROM campaigns WHERE id=$1 FOR SHARE', [campaignId])
+      const campaign = await authorize(db, actor, campaignId)
+      if (campaign.active_encounter_id !== encounterId) throw new DomainError('CONFLICT', 'A different encounter is now open.')
+      const saved = (await db.query('SELECT revision FROM encounter_maps WHERE encounter_id=$1', [encounterId])).rows[0]
+      if ((saved?.revision ?? 0) !== mapRevision) throw new DomainError('CONFLICT', 'The encounter map changed. Preview the scene again.')
+      return realizeEncounterScene(db, actor.id, encounterId, mapRevision, spec)
+    })
+    res.set('Cache-Control', 'no-store').json(preview)
+  })
   app.get('/api/campaigns/:campaignId/maps', async (req, res) => {
     const actor = requireDM(req), campaignId = z.uuid().parse(req.params.campaignId)
     res.json(await transaction(pool, async db => {
