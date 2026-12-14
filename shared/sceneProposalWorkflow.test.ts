@@ -3,18 +3,30 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { SceneProposalWorkflow, type SceneProposalAuthority } from '../src/scene-generation/workflow.ts'
 import { generationPresets, presetOptions, seededProposal } from '../src/scene-generation/presets.ts'
-import { generateDungeon } from './generator.ts'
+import { generateDungeon, generateLayout } from './generator.ts'
+import { effectPresetIds } from './environmentalEffects.ts'
 import type { SceneGenerationResult } from './sceneGeneration.ts'
 const spec = () => seededProposal(presetOptions('dungeon', 'test'))
 const result = (): SceneGenerationResult => ({ document: generateDungeon(spec().options), diagnostics: [] })
 const deferred = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r }); return { promise, resolve } }
-test('all editable presets fit, keep the seed and use the unchanged generator', () => {
+test('all editable presets keep the seeded layout and add the requested room decoration', () => {
   for (const p of generationPresets) for (const seed of ['test', 'my-dungeon', 'browser-repeat']) {
     const options = presetOptions(p.id, seed), proposal = seededProposal(options)
-    const realized = coordinateSceneGeneration(proposal, { manifest: { version: 1, assets: [], effects: [] } })
+    const { document } = coordinateSceneGeneration(proposal, { manifest: { version: 1, assets: [], effects: effectPresetIds } })
+    const { document: base, rooms } = generateLayout(options)
     assert.equal(options.seed, seed)
-    assert.deepEqual(realized.document.floors, generateDungeon(options).floors)
     assert.equal(proposal.options.theme, options.theme)
+    assert.deepEqual(document.walls, base.walls)
+    assert.deepEqual(document.doors, base.doors)
+    assert.deepEqual(document.floors, base.floors.map(cell => {
+      const zone = proposal.zones.find(({ roomIndex }) => {
+        const room = rooms[roomIndex]
+        return cell.x >= room.x && cell.x < room.x + room.width && cell.z >= room.z && cell.z < room.z + room.height
+      })
+      return zone ? { ...cell, type: zone.material } : cell
+    }))
+    assert.deepEqual(document.environmentalEffects?.effects.map(effect => effect.presetId), proposal.zones.flatMap(zone => zone.effects))
+    assert.ok(document.lighting?.sources?.length, `${p.id} should place a light`)
   }
 })
 test('cancel and out-of-order previews cannot publish stale results or accept', async () => {
