@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { dungeonLevels, type DungeonMap } from '../../shared/dungeon'
 import { generationOptionsSchema, type GenerationOptions } from '../../shared/generator'
 import { sceneGenerationSpecSchema, type SceneGenerationResult } from '../../shared/sceneGeneration'
@@ -14,6 +14,7 @@ export default function SceneProposalPanel({ options, authority, onPreview, sour
   disabled?: boolean
 }) {
   const workflow = useMemo(() => authority ? new SceneProposalWorkflow(authority) : null, [authority])
+  const draftId = useId()
   useEffect(() => () => workflow?.cancel(), [workflow])
   const [accepting, setAccepting] = useState(false)
   const [draft, setDraft] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false)
@@ -60,7 +61,8 @@ export default function SceneProposalPanel({ options, authority, onPreview, sour
               setVariant(true)
               setVariantName(`${source.name} variant`.slice(0, 150))
             })}>Use selected template as variant</Button>}
-            <label>Structured scene proposal<textarea rows={8} value={draft} onChange={e => update(e.target.value)} /></label>
+            <label htmlFor={draftId}>Structured scene proposal</label>
+            <textarea id={draftId} rows={8} value={draft} onChange={e => update(e.target.value)} />
             <Button disabled={!workflow || !draft.trim()} onClick={() => previewScene(draft)}>Preview custom proposal</Button>
           </div>
         </details>
