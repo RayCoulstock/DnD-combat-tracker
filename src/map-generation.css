@@ -1,0 +1,73 @@
+.map-generation,
+.map-generation-fields,
+.map-generation-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+.map-generation {
+  padding: 12px;
+}
+
+.builder-tools fieldset.map-generation-fields {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+.map-generation-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 8px;
+}
+
+.map-generation :is(label, input, select, textarea, button) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.builder-tools .map-generation :is(input, select, textarea) {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.map-generation textarea {
+  font: inherit;
+  font-family: monospace;
+  resize: vertical;
+}
+
+.inspector .map-generation-details {
+  margin: 0;
+}
+
+.map-generation-details > div,
+.map-generation-actions {
+  padding: 10px;
+}
+
+.map-generation-actions {
+  background: #f7f5ef;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  gap: 8px;
+}
+
+.map-generation p {
+  margin: 0;
+}
+
+.builder-tools .map-generation button {
+  min-height: 36px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.builder-tools .map-generation button.map-generation-action {
+  background: #f4f0e8;
+  border-color: #b5af9f;
+  font-weight: 600;
+}

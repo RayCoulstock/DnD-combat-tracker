@@ -42,6 +42,7 @@ import type { EncounterState, GameCommand } from '../shared/domain'
 import type { EditorHit, EditorInteraction } from './DungeonScene'
 import './dungeon-builder.css'
 import './editor-workspace.css'
+import './map-generation.css'
 import {Button,InspectorSection,Menu,StatusPill} from './ui'
 import {useWorkspacePreference} from './workspacePreferences'
 export interface MapLibrary { campaignId: string; api: (path: string, body?: unknown) => Promise<unknown>; encounterId: string; revision: number }
@@ -88,7 +89,7 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
   const [rotation, setRotation] = useState<0 | 90 | 180 | 270>(0)
   const [doorState, setDoorState] = useState<'open' | 'closed' | 'locked'>('closed')
   const [message, setMessage] = useState(''),[failed,setFailed]=useState(false)
-  const [messageScope,setMessageScope]=useState<'map'|'fog'|'wall'>('map')
+  const [messageScope,setMessageScope]=useState<'map'|'fog'|'wall'|'generation'>('map')
   const [busy, setBusy] = useState(false)
   const [maps, setMaps] = useState<SavedMap[]>([])
   const [templateId, setTemplateId] = useState('')
@@ -121,7 +122,7 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
   const levelView:LevelView={activeId,mode:levelMode,hiddenIds:hiddenLevels,select:id=>{selectionByLevel.set(activeId,selected);setChosenLevel(id);setSelected(selectionByLevel.get(id)??null);setTool('select');setFloorPreview(null);setHiddenLevels(previous=>previous.filter(value=>value!==id))},setMode:setLevelMode,toggle:id=>setHiddenLevels(previous=>previous.includes(id)?previous.filter(value=>value!==id):[...previous,id])}
   const sendToLevel=(command:GameCommand)=>send('levelId' in command||command.type.startsWith('map.')&&!['map.blank','map.load','map.generate','map.template.load','map.undo','map.redo','map.history.clear'].includes(command.type)&&!command.type.startsWith('map.fog.')&&!command.type.startsWith('map.level.')&&!command.type.startsWith('map.transition.')?{...command,levelId:activeId} as GameCommand:command)
   const previewGeneration = (newSeed = seed) => {
-    setMessageScope('map')
+    setMessageScope('generation')
     try {
       const options = { width, height, roomCount, minRoomSize, maxRoomSize, theme, seed: newSeed }
       setPreview({ document: generateDungeon(options), options, revision: state.mapRevision??0 }); setFloorPreview(null); setSeed(newSeed); setFailed(false); setMessage('')
@@ -353,12 +354,68 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
       {state.dungeonMap&&<TransitionsPanel map={state.dungeonMap} draft={transitionDraft} onDraft={setTransitionDraft} onNew={()=>{setTransitionDraft(newTransition(state.dungeonMap!));setTool('transition')}} onPick={pickTransition} onSelect={selectTransition} send={async command=>{setMessageScope('map');await send(command);setMessage('Transition saved.')}} disabled={!connected||busy||Boolean(preview)||Boolean(floorPreview)} onChooseAsset={library?()=>setTransitionAssetPicker(true):undefined}/>}
       {transitionPick&&<p role="status">Click the {transitionPick} square on {activeLevel?.name}.</p>}
       <h3 className="inspector-group-label">Map</h3>{state.dungeonMap&&<LightingScenesPanel document={state.dungeonMap} send={send} disabled={!connected||busy}/>}{state.dungeonMap&&<LightingEnvironmentPanel key={`global:${state.dungeonMap.id}`} document={state.dungeonMap} send={send} disabled={!connected||busy}/>}<InspectorSection title="Map file & templates" description={`${maps.length} saved`} sectionId="map-templates" persistenceKey="map-templates"><label className="template-name">Template name<input aria-label="Template name" value={name} maxLength={150} onChange={e=>setName(e.target.value)}/></label>        <div className="builder-row"><label>Saved maps<select aria-label="Saved maps" value={templateId} onChange={e => setTemplateId(e.target.value)}><option value="">Choose a template</option>{maps.map(m => <option key={m.id} value={m.id}>{m.name} · v{m.revision}</option>)}</select></label><button disabled={!selectedTemplate} onClick={loadTemplate}>Open saved map</button><button disabled={!selectedTemplate} onClick={() => void save(true)}>Overwrite selected template</button>{(['rename', 'duplicate', 'delete'] as const).map(action => <button key={action} disabled={!selectedTemplate} onClick={() => void manageTemplate(action)}>{action[0].toUpperCase() + action.slice(1)} template</button>)}</div></InspectorSection>
-      </fieldset><InspectorSection title="Generate dungeon" sectionId="generate-dungeon" persistenceKey="generate-dungeon" description={theme}>      {<div className="builder-preview"><h3>Dungeon generation</h3>
-        <label>Generation preset<select disabled={busy||Boolean(preview?.scene)} aria-label="Generation preset" defaultValue="" onChange={e=>{applyGenerationPreset(e.target.value);e.target.value=''}}><option value="">Choose a preset</option>{generationPresets.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-        <SceneProposalPanel options={{width,height,roomCount,minRoomSize,maxRoomSize,theme,seed}} authority={sceneAuthority??offlineScenePreview} source={proposalSource} onPreview={result=>{setFloorPreview(null);setPreview(result?{document:result.document,options:{width,height,roomCount,minRoomSize,maxRoomSize,theme,seed},scene:true,revision:state.mapRevision??0}:null)}}/>
-        <fieldset disabled={busy||Boolean(preview?.scene)} className="inspector-fields"><div className="builder-row"><label>Theme<select aria-label="Theme" value={theme} onChange={e => {setPreview(null);setTheme(e.target.value as typeof theme)}}>{themes.map(t => <option key={t}>{t}</option>)}</select></label><label>Generation width<input type="number" min={6} max={50} value={width} onChange={e => {setPreview(null);setWidth(Number(e.target.value))}} /></label><label>Generation height<input type="number" min={6} max={50} value={height} onChange={e => {setPreview(null);setHeight(Number(e.target.value))}} /></label><label>Rooms<input type="number" min={1} max={25} value={roomCount} onChange={e => {setPreview(null);setRoomCount(Number(e.target.value))}} /></label><label>Minimum room size<input type="number" min={3} max={20} value={minRoomSize} onChange={e => {setPreview(null);setMinRoomSize(Number(e.target.value))}} /></label><label>Maximum room size<input type="number" min={3} max={30} value={maxRoomSize} onChange={e => {setPreview(null);setMaxRoomSize(Number(e.target.value))}} /></label><label>Random seed<input value={seed} onChange={e => {setPreview(null);setSeed(e.target.value)}} maxLength={100} /></label><button disabled={busy} onClick={() => previewGeneration()}>Preview dungeon</button><button disabled={busy} onClick={() => previewGeneration(crypto.randomUUID())}>Regenerate with new seed</button></div>
-        {preview && !preview.scene && <div className="builder-row"><strong>Preview only — the encounter has not changed.</strong><button disabled={!connected || busy} onClick={() => void run(async () => { if(preview.revision!==(state.mapRevision??0))throw new Error('The encounter map changed. Preview again before accepting.'); if (state.dungeonMap && !confirm('Replace the encounter environment with this generated map? Saved templates and combat statistics stay unchanged.')) return; await send({ type: 'map.generate', options: preview.options }); setName(preview.document.name); setPreview(null) })}>Accept generated map</button><button onClick={() => setPreview(null)}>Cancel generation</button></div>}</fieldset></div>}
-</InspectorSection>
+      </fieldset>
+      <InspectorSection title="Generate dungeon" sectionId="generate-dungeon" persistenceKey="generate-dungeon" description={theme}>
+        <div className="map-generation">
+          <fieldset disabled={busy || Boolean(preview?.scene)} className="map-generation-fields">
+            <legend className="visually-hidden">Dungeon settings</legend>
+            <label>Generation preset
+              <select aria-label="Generation preset" defaultValue="" onChange={e => {applyGenerationPreset(e.target.value); e.target.value = ''}}>
+                <option value="">Choose a preset</option>
+                {generationPresets.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+            <label>Theme
+              <select value={theme} onChange={e => {setPreview(null); setTheme(e.target.value as typeof theme)}}>
+                {themes.map(t => <option key={t}>{t}</option>)}
+              </select>
+            </label>
+            <div className="map-generation-grid">
+              <label>Generation width<input type="number" min={6} max={50} value={width} onChange={e => {setPreview(null); setWidth(Number(e.target.value))}} /></label>
+              <label>Generation height<input type="number" min={6} max={50} value={height} onChange={e => {setPreview(null); setHeight(Number(e.target.value))}} /></label>
+            </div>
+            <label>Rooms<input type="number" min={1} max={25} value={roomCount} onChange={e => {setPreview(null); setRoomCount(Number(e.target.value))}} /></label>
+            <details className="map-generation-details">
+              <summary>Advanced dungeon settings</summary>
+              <div className="map-generation-fields">
+                <div className="map-generation-grid">
+                  <label>Minimum room size<input type="number" min={3} max={20} value={minRoomSize} onChange={e => {setPreview(null); setMinRoomSize(Number(e.target.value))}} /></label>
+                  <label>Maximum room size<input type="number" min={3} max={30} value={maxRoomSize} onChange={e => {setPreview(null); setMaxRoomSize(Number(e.target.value))}} /></label>
+                </div>
+                <label>Random seed<input value={seed} onChange={e => {setPreview(null); setSeed(e.target.value)}} maxLength={100} /></label>
+              </div>
+            </details>
+            {!preview && <Button className="map-generation-action" onClick={() => previewGeneration()}>Preview map</Button>}
+            {preview && !preview.scene && <div className="map-generation-actions">
+              <p role="status">Preview only. Use this map to apply it to the encounter.</p>
+              <Button className="map-generation-action" disabled={!connected} onClick={() => void run(async () => {
+                if (preview.revision !== (state.mapRevision ?? 0)) throw new Error('The encounter map changed. Cancel and preview again.')
+                if (state.dungeonMap && !confirm('Replace the encounter environment with this generated map? Saved templates and combat statistics stay unchanged.')) return
+                await send({ type: 'map.generate', options: preview.options })
+                setName(preview.document.name)
+                setPreview(null)
+              }, 'generation')}>Use this map</Button>
+              <Button onClick={() => previewGeneration(crypto.randomUUID())}>Try another layout</Button>
+              <Button onClick={() => setPreview(null)}>Cancel</Button>
+              {!connected && <p>Reconnect to use this map.</p>}
+            </div>}
+          </fieldset>
+          {failed && messageScope === 'generation' && message && <p role="alert">{message}</p>}
+          {(!preview || preview.scene) && <SceneProposalPanel
+            options={{width, height, roomCount, minRoomSize, maxRoomSize, theme, seed}}
+            authority={sceneAuthority ?? offlineScenePreview}
+            source={proposalSource}
+            disabled={busy}
+            onPreview={result => {
+              setFloorPreview(null)
+              setPreview(current => {
+                if (current && !current.scene) return current
+                return result ? {document: result.document, options: {width, height, roomCount, minRoomSize, maxRoomSize, theme, seed}, scene: true, revision: state.mapRevision ?? 0} : null
+              })
+            }}
+          />}
+        </div>
+      </InspectorSection>
       <fieldset disabled={!connected||busy||Boolean(preview)} className="inspector-fields"><InspectorSection title="New blank map" description={`${width} × ${height}`} sectionId="new-blank-map" persistenceKey="new-blank-map">        <div className="builder-row"><label>Map name<input value={name} onChange={e => setName(e.target.value)} maxLength={150} /></label><label>Map width<input type="number" min={4} max={50} value={width} onChange={e => setWidth(Number(e.target.value))} /></label><label>Map height<input type="number" min={4} max={50} value={height} onChange={e => setHeight(Number(e.target.value))} /></label><button onClick={() => { if (!document || confirm('Replace the current environment with a blank map? Combatants are preserved; invalid token positions relocate deterministically.')) void dispatch({ type: 'map.blank', id: crypto.randomUUID(), name, width, height }) }}>Create blank map</button></div></InspectorSection></fieldset>
       {message&&messageScope==='map'&&<p role={failed?"alert":"status"}>{message}</p>}</div>
     </aside>
