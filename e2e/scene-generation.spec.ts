@@ -41,7 +41,8 @@ test('presets, editable seeds and local cancel preserve the encounter until expl
 test('real scene preview remains local and cannot accept without server authority', async ({ page }) => {
   await page.setViewportSize({ width: 420, height: 900 })
   await page.goto('/')
-  await page.getByRole('button', { name: 'Map editor', exact: true }).click()
+  await page.getByRole('button', { name: 'Views', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Map editor', exact: true }).click()
   const inspector = page.getByRole('complementary', { name: 'Map inspector' })
   await inspector.locator('summary').filter({ hasText: 'Generate dungeon' }).click()
   await inspector.getByLabel('Generation preset', { exact: true }).selectOption('cavern')

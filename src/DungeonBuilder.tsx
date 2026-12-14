@@ -366,7 +366,7 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
               </select>
             </label>
             <label>Theme
-              <select value={theme} onChange={e => {setPreview(null); setTheme(e.target.value as typeof theme)}}>
+              <select aria-label="Theme" value={theme} onChange={e => {setPreview(null); setTheme(e.target.value as typeof theme)}}>
                 {themes.map(t => <option key={t}>{t}</option>)}
               </select>
             </label>
