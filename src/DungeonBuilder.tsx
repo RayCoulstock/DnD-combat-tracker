@@ -1,7 +1,8 @@
 import { offlineScenePreview } from './scene-generation/preview'
 import SceneProposalPanel from './scene-generation/SceneProposalPanel'
-import {generationPresets,presetOptions} from './scene-generation/presets'
+import {generationPresets,presetOptions,themeNames} from './scene-generation/presets'
 import type {SceneProposalAuthority} from './scene-generation/workflow'
+import type {ScenePreview} from '../shared/sceneGeneration'
 import EffectsPanel from './EffectsPanel'
 import {createEffect,effectPreset as presetMetadata,type EffectPresetId} from '../shared/environmentalEffects'
 import {sameFogMask} from '../shared/fogEditing'
@@ -25,7 +26,7 @@ import { projectEncounter,applyMapEdit } from '../shared/domain'
 import Modal from './Modal'
 import { isModalOpen } from './modalState'
 import { z } from 'zod'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {ObjectToolbarContext} from './FloatingObjectToolbar'
 import {edgePose} from '../shared/architecture'
 import ArchitectureProperties from './ArchitectureProperties'
@@ -99,10 +100,13 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
   const [seed, setSeed] = useState('my-dungeon')
   const [theme, setTheme] = useState<GenerationOptions['theme']>('stone-dungeon')
   const [roomCount, setRoomCount] = useState(4), [minRoomSize, setMinRoomSize] = useState(3), [maxRoomSize, setMaxRoomSize] = useState(6)
-  const [preview, setPreview] = useState<{ document: DungeonMap; options: GenerationOptions; scene?: boolean; revision: number } | null>(null)
+  const sceneEncounter = library?.encounterId
+  const [preview, setPreview] = useState<{ document: DungeonMap; options: GenerationOptions; scene?: boolean; revision: number; encounterId?: string } | null>(null)
+  if (preview && preview.encounterId !== sceneEncounter) setPreview(null)
   const [floorPreview,setFloorPreview]=useState<DungeonMap|null>(null)
   const previewState=useRef(state)
-  useEffect(()=>{previewState.current=state},[state])
+  const sendSceneCommand=useRef(send)
+  useEffect(()=>{previewState.current=state; sendSceneCommand.current=send},[state,send])
   const showFloorPreview=useCallback((command:Extract<GameCommand,{type:'map.floorImage.set'}>|null)=>{
     if(!command){setFloorPreview(null);return}
     const next=applyMapEdit(previewState.current,{id:'local',role:'dm'},command,emptyHistory()).state
@@ -125,11 +129,33 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
     setMessageScope('generation')
     try {
       const options = { width, height, roomCount, minRoomSize, maxRoomSize, theme, seed: newSeed }
-      setPreview({ document: generateDungeon(options), options, revision: state.mapRevision??0 }); setFloorPreview(null); setSeed(newSeed); setFailed(false); setMessage('')
+      setPreview({ document: generateDungeon(options), options, revision: state.mapRevision??0, encounterId: sceneEncounter }); setFloorPreview(null); setSeed(newSeed); setFailed(false); setMessage('')
     } catch (e) { setPreview(null); setFailed(true); setMessage((e as Error).message) }
   }
   const request = async <T,>(path: string, body?: unknown) => await library!.api(`/campaigns/${library!.campaignId}/maps${path}`, body) as T
   const libraryApi = library?.api, libraryCampaign = library?.campaignId
+  const encounterSceneAuthority = useMemo<SceneProposalAuthority>(() => ({
+    async preview(spec) {
+      const mapRevision = previewState.current.mapRevision ?? 0
+      if (libraryApi && libraryCampaign && sceneEncounter) {
+        return await libraryApi(`/campaigns/${libraryCampaign}/maps/scene-preview`, { spec, encounterId: sceneEncounter, mapRevision }) as ScenePreview
+      }
+      return { ...await offlineScenePreview.preview(spec), mapRevision }
+    },
+    async accept(spec, preview) {
+      const current = previewState.current
+      if (preview.mapRevision !== (current.mapRevision ?? 0)) throw new Error('The encounter map changed. Preview the scene again.')
+      if (current.dungeonMap && !confirm('Replace the current encounter map with this scene?')) return false
+      if (sceneEncounter) {
+        if (!preview.fingerprint || preview.encounterId !== sceneEncounter) throw new Error('The encounter changed. Preview the scene again.')
+        await sendSceneCommand.current({ type: 'map.scene.apply', encounterId: sceneEncounter, mapRevision: preview.mapRevision, spec, fingerprint: preview.fingerprint })
+      } else {
+        await sendSceneCommand.current({ type: 'map.load', document: preview.document })
+      }
+      setName(preview.document.name)
+      setTemplateId('')
+    },
+  }), [libraryApi, libraryCampaign, sceneEncounter])
   useEffect(() => {
     let cancelled = false
     const load = async () => {
@@ -171,7 +197,7 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
       setPreview(null); setMessage(''); setFailed(false)
     } catch (error) { setMessageScope('map'); setFailed(true); setMessage((error as Error).message) }
   }
-  const proposalSource = selectedTemplate ? {
+  const proposalSource = sceneAuthority?.accept && selectedTemplate ? {
     id: selectedTemplate.id, revision: selectedTemplate.revision, name: selectedTemplate.name,
     load: async () => {
       const source = library ? await request<SavedMap>(`/${selectedTemplate.id}`) : selectedTemplate
@@ -355,7 +381,7 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
       {transitionPick&&<p role="status">Click the {transitionPick} square on {activeLevel?.name}.</p>}
       <h3 className="inspector-group-label">Map</h3>{state.dungeonMap&&<LightingScenesPanel document={state.dungeonMap} send={send} disabled={!connected||busy}/>}{state.dungeonMap&&<LightingEnvironmentPanel key={`global:${state.dungeonMap.id}`} document={state.dungeonMap} send={send} disabled={!connected||busy}/>}<InspectorSection title="Map file & templates" description={`${maps.length} saved`} sectionId="map-templates" persistenceKey="map-templates"><label className="template-name">Template name<input aria-label="Template name" value={name} maxLength={150} onChange={e=>setName(e.target.value)}/></label>        <div className="builder-row"><label>Saved maps<select aria-label="Saved maps" value={templateId} onChange={e => setTemplateId(e.target.value)}><option value="">Choose a template</option>{maps.map(m => <option key={m.id} value={m.id}>{m.name} · v{m.revision}</option>)}</select></label><button disabled={!selectedTemplate} onClick={loadTemplate}>Open saved map</button><button disabled={!selectedTemplate} onClick={() => void save(true)}>Overwrite selected template</button>{(['rename', 'duplicate', 'delete'] as const).map(action => <button key={action} disabled={!selectedTemplate} onClick={() => void manageTemplate(action)}>{action[0].toUpperCase() + action.slice(1)} template</button>)}</div></InspectorSection>
       </fieldset>
-      <InspectorSection title="Generate dungeon" sectionId="generate-dungeon" persistenceKey="generate-dungeon" description={theme}>
+      <InspectorSection title="Generate dungeon" sectionId="generate-dungeon" persistenceKey="generate-dungeon" description={themeNames[theme]}>
         <div className="map-generation">
           <fieldset disabled={busy || Boolean(preview?.scene)} className="map-generation-fields">
             <legend className="visually-hidden">Dungeon settings</legend>
@@ -367,7 +393,7 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
             </label>
             <label>Theme
               <select aria-label="Theme" value={theme} onChange={e => {setPreview(null); setTheme(e.target.value as typeof theme)}}>
-                {themes.map(t => <option key={t}>{t}</option>)}
+                {themes.map(t => <option key={t} value={t}>{themeNames[t]}</option>)}
               </select>
             </label>
             <div className="map-generation-grid">
@@ -403,14 +429,16 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
           {failed && messageScope === 'generation' && message && <p role="alert">{message}</p>}
           {(!preview || preview.scene) && <SceneProposalPanel
             options={{width, height, roomCount, minRoomSize, maxRoomSize, theme, seed}}
-            authority={sceneAuthority ?? offlineScenePreview}
+            key={sceneEncounter ?? 'local'}
+            authority={sceneAuthority ?? encounterSceneAuthority}
             source={proposalSource}
-            disabled={busy}
+            disabled={busy || !connected}
+            hasAssetLibrary={Boolean(library)}
             onPreview={result => {
               setFloorPreview(null)
               setPreview(current => {
                 if (current && !current.scene) return current
-                return result ? {document: result.document, options: {width, height, roomCount, minRoomSize, maxRoomSize, theme, seed}, scene: true, revision: state.mapRevision ?? 0} : null
+                return result ? {document: result.document, options: {width, height, roomCount, minRoomSize, maxRoomSize, theme, seed}, scene: true, revision: state.mapRevision ?? 0, encounterId: sceneEncounter} : null
               })
             }}
           />}

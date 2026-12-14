@@ -18,6 +18,7 @@ import { isScenery } from '../shared/scenery.ts'
 import { sceneryAssets, historyAssets, syncEncounterScenery } from './scenery.ts'
 import { miniatureReferences } from './miniatures.ts'
 import { storeArtwork } from './artwork.ts'
+import { realizeEncounterScene } from './scene-generation.ts'
 
 export async function authorize(db: PoolClient, actor: Actor, campaignId: string) {
   const campaign = (await db.query('SELECT * FROM campaigns WHERE id=$1', [campaignId])).rows[0]
@@ -111,6 +112,15 @@ export async function execute(pool: Pool, actor: Actor, campaignId: string, data
     if (command.type === 'map.generate') {
       if (actor.role !== 'dm') throw new DomainError('FORBIDDEN', 'Only the DM may generate maps.')
       try { command = { type: 'map.load', document: generateDungeon(command.options) } } catch (e) { throw new DomainError('INVALID', (e as Error).message) }
+    }
+    if (command.type === 'map.scene.apply') {
+      if (actor.role !== 'dm') throw new DomainError('FORBIDDEN', 'Only the DM may apply scenes.')
+      if (command.encounterId !== encounter.id || command.mapRevision !== (current.mapRevision ?? 0)) {
+        throw new DomainError('CONFLICT', 'The encounter map changed. Preview the scene again.')
+      }
+      const scene = await realizeEncounterScene(db, actor.id, encounter.id, command.mapRevision, command.spec)
+      if (scene.fingerprint !== command.fingerprint) throw new DomainError('CONFLICT', 'The scene or asset library changed. Preview the scene again.')
+      command = { type: 'map.load', document: scene.document }
     }
     if (command.type === 'map.template.load') {
       if (actor.role !== 'dm') throw new DomainError('FORBIDDEN', 'Only the DM may load maps.')

@@ -16,7 +16,7 @@ import { architecturalVisualSchema, architectureLimits } from './architecture.ts
 import { scenerySchema, sceneryTransformSchema, sceneryPositionSchema, sceneryLimits, isScenery } from './scenery.ts'
 export const floorTypes = ['stone', 'wood', 'dirt', 'grass', 'lava'] as const
 export const propTypes = ['crate', 'barrel', 'chest', 'table', 'chair', 'pillar', 'torch', 'rock', 'anvil', 'brazier'] as const
-export const themes = ['stone-dungeon', 'cavern', 'mining-outpost'] as const
+export const themes = ['stone-dungeon', 'cavern', 'mining-outpost', 'dwarven-forge', 'haunted-crypt', 'forest-ruins', 'arcane-sanctum'] as const
 const objectId = z.string().min(1).max(100).regex(/^[A-Za-z0-9_:-]+$/).refine(s => !['__proto__', 'constructor', 'prototype'].includes(s))
 const coordinate = z.number().int().min(0).max(50)
 export const cellSchema = z.object({ x: coordinate, z: coordinate }).strict()
