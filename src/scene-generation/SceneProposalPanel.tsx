@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { dungeonLevels, type DungeonMap } from '../../shared/dungeon'
 import { generationOptionsSchema, type GenerationOptions } from '../../shared/generator'
 import { sceneGenerationSpecSchema, type SceneGenerationResult } from '../../shared/sceneGeneration'
+import { Button } from '../ui'
 import { seededProposal } from './presets'
 import { SceneProposalWorkflow, type SceneProposalAuthority } from './workflow'
 
-export default function SceneProposalPanel({ options, authority, onPreview, source }: {
+export default function SceneProposalPanel({ options, authority, onPreview, source, disabled }: {
   options: GenerationOptions
   authority?: SceneProposalAuthority
   onPreview: (result: SceneGenerationResult | null) => void
   source?: { id: string; revision: number; name: string; load: () => Promise<DungeonMap> }
+  disabled?: boolean
 }) {
   const workflow = useMemo(() => authority ? new SceneProposalWorkflow(authority) : null, [authority])
+  const draftId = useId()
   useEffect(() => () => workflow?.cancel(), [workflow])
   const [accepting, setAccepting] = useState(false)
   const [draft, setDraft] = useState(''), [message, setMessage] = useState(''), [busy, setBusy] = useState(false)
@@ -23,35 +26,60 @@ export default function SceneProposalPanel({ options, authority, onPreview, sour
     setBusy(true); setMessage('')
     try { await action() } catch (error) { setMessage((error as Error).message) } finally { setBusy(false) }
   }
-  return <details className="scene-proposal-panel"><summary>Scene proposal</summary>
-    <p>Review the structured options before previewing. Variants preserve the saved source and create a new template on acceptance.</p>
-    <fieldset disabled={busy}>
-      <button type="button" onClick={() => { try { update(JSON.stringify(seededProposal(generationOptionsSchema.parse(options)), null, 2)); setVariant(false) } catch (e) { setMessage((e as Error).message) } }}>Use current generation options</button>
-      <button type="button" disabled={!source} onClick={() => void run(async () => {
-        const document = await source!.load(), floors = dungeonLevels(document)
-        const proposal = sceneGenerationSpecSchema.parse({ ...seededProposal({ ...options, width: document.width, height: document.height }),
-          source: { kind: 'variant', templateId: source!.id, revision: source!.revision },
-          floors: floors.map(f => ({ id: f.id, elevationFeet: f.elevationFeet })), transitions: document.transitions ?? [], fog: 'preserve' })
-        update(JSON.stringify(proposal, null, 2)); setVariant(true); setVariantName(`${source!.name} variant`.slice(0, 150))
-      })}>Use selected template as variant</button>
-      <label>Structured scene proposal<textarea aria-label="Structured scene proposal" rows={12} value={draft} onChange={e => update(e.target.value)} /></label>
-      <label>New variant name<input value={variantName} maxLength={150} onChange={e => setVariantName(e.target.value)} /></label>
-      <button type="button" disabled={!draft} onClick={() => { try { const spec = sceneGenerationSpecSchema.parse(JSON.parse(draft)); setVariant(spec.source.kind === 'variant'); setMessage('Proposal is valid. Preview is required before acceptance.') } catch (e) { setMessage((e as Error).message) } }}>Validate proposal</button>
-      <button type="button" disabled={!workflow || !draft} onClick={() => void run(async () => {
-        // Clear the old canvas even if validation or realization fails.
-        cancel()
-        const input = sceneGenerationSpecSchema.parse(JSON.parse(draft))
-        setVariant(input.source.kind === 'variant')
-        const preview = await workflow!.generate(input)
-        if (preview) { onPreview(preview.result); setHasPreview(true); setMessage(preview.result.diagnostics.map(d => `${d.code}${d.zoneId ? ` (${d.zoneId})` : ''}`).join('; ') || 'Preview ready. The encounter has not changed.') }
-      })}>Preview scene</button>
-      {hasPreview && <button type="button" disabled={!workflow || !authority?.accept || variant && !variantName.trim()} onClick={() => void run(async () => {
-        setAccepting(true)
-        try { await workflow!.accept(variantName); setHasPreview(false); onPreview(null); setMessage(variant ? 'Variant saved as a new template.' : 'Scene accepted.') } finally { setAccepting(false) }
-      })}>{variant ? 'Accept and save new variant' : 'Accept scene'}</button>}
-    </fieldset>
-    {(hasPreview || busy) && <button type="button" disabled={accepting} onClick={cancel}>Cancel scene preview</button>}
-    {!authority?.accept && <p>Scene previews are local. Accepting scenes and saving variants are not available yet; use dungeon generation below to create an encounter map.</p>}
-    {message && <p role="status">{message}</p>}
+  const previewScene = (customDraft?: string) => void run(async () => {
+    if (!workflow) return
+    cancel()
+    const input = customDraft === undefined
+      ? seededProposal(generationOptionsSchema.parse(options))
+      : sceneGenerationSpecSchema.parse(JSON.parse(customDraft))
+    if (input.source.kind === 'variant' && !authority?.accept) throw new Error('Variant previews are unavailable while variant saving is disabled.')
+    setVariant(input.source.kind === 'variant')
+    const preview = await workflow.generate(input)
+    if (preview) {
+      onPreview(preview.result)
+      setHasPreview(true)
+      setMessage(preview.result.diagnostics.map(d => `${d.code}${d.zoneId ? ` (${d.zoneId})` : ''}`).join('; ') || 'Scene preview ready.')
+    }
+  })
+  return <details className="map-generation-details scene-proposal-panel"><summary>Experimental scene preview</summary>
+    <div className="map-generation-fields">
+      {!authority?.accept && <p>Preview a scene using the dungeon settings above. To apply a playable map, use Preview map in Generate dungeon.</p>}
+      {(hasPreview || busy) && <Button disabled={accepting} onClick={() => {cancel(); setMessage('')}}>Cancel scene preview</Button>}
+      <fieldset disabled={busy || disabled} className="map-generation-fields">
+        <legend className="visually-hidden">Scene preview controls</legend>
+        {!hasPreview && <Button className="map-generation-action" disabled={!workflow} onClick={() => previewScene()}>{busy ? 'Preparing scene…' : 'Preview scene'}</Button>}
+        <details className="map-generation-details">
+          <summary>Advanced scene options</summary>
+          <div className="map-generation-fields">
+            <Button onClick={() => void run(async () => update(JSON.stringify(seededProposal(generationOptionsSchema.parse(options)), null, 2)))}>Copy dungeon settings to proposal</Button>
+            {authority?.accept && source && <Button onClick={() => void run(async () => {
+              const document = await source.load(), floors = dungeonLevels(document)
+              const proposal = sceneGenerationSpecSchema.parse({ ...seededProposal({ ...options, width: document.width, height: document.height }),
+                source: { kind: 'variant', templateId: source.id, revision: source.revision },
+                floors: floors.map(f => ({ id: f.id, elevationFeet: f.elevationFeet })), transitions: document.transitions ?? [], fog: 'preserve' })
+              update(JSON.stringify(proposal, null, 2))
+              setVariant(true)
+              setVariantName(`${source.name} variant`.slice(0, 150))
+            })}>Use selected template as variant</Button>}
+            <label htmlFor={draftId}>Structured scene proposal</label>
+            <textarea id={draftId} rows={8} value={draft} onChange={e => update(e.target.value)} />
+            <Button disabled={!workflow || !draft.trim()} onClick={() => previewScene(draft)}>Preview custom proposal</Button>
+          </div>
+        </details>
+        {variant && hasPreview && authority?.accept && <label>New variant name<input value={variantName} maxLength={150} onChange={e => setVariantName(e.target.value)} /></label>}
+        {hasPreview && authority?.accept && <Button disabled={variant && !variantName.trim()} onClick={() => void run(async () => {
+          setAccepting(true)
+          try {
+            await workflow!.accept(variantName)
+            setHasPreview(false)
+            onPreview(null)
+            setMessage(variant ? 'Variant saved as a new template.' : 'Scene accepted.')
+          } finally {
+            setAccepting(false)
+          }
+        })}>{variant ? 'Accept and save new variant' : 'Accept scene'}</Button>}
+      </fieldset>
+      {message && <p role="status">{message}</p>}
+    </div>
   </details>
 }
