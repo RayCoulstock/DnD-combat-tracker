@@ -2,6 +2,7 @@ import {RequestLifetime,contextChanged,identityKey} from './requestLifetime'
 import MyCampaigns from './MyCampaigns'
 import Modal from './Modal'
 import AccountEntry,{type Account} from './AccountEntry'
+import PasswordReset from './PasswordReset'
 import GroupPresets from './GroupPresets'
 import type {GroupAdd,GroupInsertionResult} from '../shared/groupPresets'
 import PlayerTracker,{PlayerCombatantDetails} from './PlayerTracker'
@@ -26,10 +27,11 @@ export default function Multiplayer() {
   const [combatantLibraryOpen,setCombatantLibraryOpen]=useState(false)
   const[templateRequests,setTemplateRequests]=useState({local:0,online:0})
   const [libraryOpen, setLibraryOpen] = useState(false)
-  const [mode, setMode] = useState<'local' | 'online'>(() => location.hash.startsWith('#invite=') || localStorage.getItem('ledger.playMode') === 'online' ? 'online' : 'local')
+  const [mode, setMode] = useState<'local' | 'online'>(() => /^#(?:invite|reset)=/.test(location.hash) || localStorage.getItem('ledger.playMode') === 'online' ? 'online' : 'local')
   const[sessionChecking,setSessionChecking]=useState(mode==='online')
   useEffect(() => { try{localStorage.setItem('ledger.playMode', mode)}catch{/* Optional viewer preference. */} }, [mode])
   const [inviteToken, setInviteToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get('invite') ?? '')
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get('reset') ?? '')
   const [bootstrapSession] = useState(()=>createSessionBootstrap())
   const[dashboardOpen,setDashboardOpen]=useState(false)
   const [account,setAccount]=useState<Account|null>(null),[claimOpen,setClaimOpen]=useState(false)
@@ -93,7 +95,7 @@ export default function Multiplayer() {
     setSessionChecking(next==='online');setMode(next)
   },[mode,clearPrivateView,lifetime])
   useEffect(()=>{
-    const changed=()=>{const token=new URLSearchParams(location.hash.slice(1)).get('invite')??'';setInviteToken(token);if(token){changeMode('online');setDashboardOpen(false)}}
+    const changed=()=>{const params=new URLSearchParams(location.hash.slice(1));const token=params.get('invite')??'',reset=params.get('reset')??'';setInviteToken(token);setResetToken(reset);if(token||reset){changeMode('online');setDashboardOpen(false);setLibraryOpen(false)}}
     window.addEventListener('hashchange',changed);return()=>window.removeEventListener('hashchange',changed)
   },[changeMode])
   useEffect(()=>{
@@ -248,7 +250,7 @@ export default function Multiplayer() {
     {groupsOpen&&actor?.role==='dm'&&mode==='online'&&<GroupPresets api={api} campaignId={campaignId} onClose={()=>setGroupsOpen(false)}/>}
     <div hidden={mode !== 'local'}><App assetScope={actor?.id} chrome={{visible:mode==='local',templatesRequest:templateRequests.local}} /></div>
     {claimOpen&&actor&&<Modal label="Link player account" onClose={()=>{if(!authTransition.current)setClaimOpen(false)}}><AccountEntry onBeginAuth={beginAuthentication} onAuthFailure={authenticationFailed} token="" account={account} legacyClaim allowDMRegistration={allowDMRegistration} csrf={csrf} busy={busy} api={api} onAuthenticated={authenticated} onCancel={()=>setClaimOpen(false)}/></Modal>}
-    {mode === 'online' && <>
+    {mode === 'online' && (resetToken ? <PasswordReset key={resetToken} token={resetToken} csrf={csrf} api={api}/> : <>
       {combatantLibraryOpen&&actor?.role==='dm'&&!snapshot&&<CombatantLibrary api={api} csrf={csrf} snapshot={null} onClose={()=>setCombatantLibraryOpen(false)} onAdd={async()=>{throw new Error('Open an encounter first.')}} send={send}/>}
       {libraryOpen && actor?.role === 'dm' && <><SessionBar state={details?.sessionActive?'Live':'Inactive'}><strong className="ledger-context-name">3D Asset Library</strong><Button onClick={goTable}>Return to Table</Button></SessionBar><AssetLibrary key={actor.id} api={api} csrf={csrf} onClose={() => setLibraryOpen(false)} /></>}
       <div hidden={libraryOpen && actor?.role === 'dm'}>
@@ -272,6 +274,6 @@ export default function Multiplayer() {
         {snapshot&&!loadFault&&!error&&phase==='Reconnecting'&&!dashboardOpen&&<p className="online-message ledger-floating-message" role="status">Reconnecting… <Button onClick={refresh}>Retry connection</Button></p>}
       </>}
       </div>
-    </>}
+    </>)}
   </>
 }

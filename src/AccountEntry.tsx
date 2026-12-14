@@ -27,7 +27,7 @@ export default function AccountEntry({token,account,legacyClaim=false,allowDMReg
   </form>
   {legacyClaim&&<p>Your existing membership and character assignments stay intact. No matching by display name.</p>}
   {!token&&!legacyClaim&&!allowDMRegistration&&<p>DM registration is closed for the private beta. Player registration requires an invitation. Existing accounts can sign in without another invitation.</p>}
-  <p>Password recovery is unavailable until email delivery is configured. Contact your campaign host if you need help.</p>
+  <p>Forgot your password? Ask your DM for a password reset link for your existing player account.</p>
   {token&&!account&&!legacyClaim&&<form aria-label="Legacy browser access" onSubmit={async event=>{
    event.preventDefault();const displayName=new FormData(event.currentTarget).get('displayName');setPending(true);let stamp:number|undefined
    try{stamp=await onBeginAuth?.();const data=await api('/invitations/redeem',{token,displayName});onAuthenticated(data,stamp)}catch(e){onAuthFailure?.(stamp);setError((e as Error).message)}finally{setPending(false)}

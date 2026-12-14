@@ -11,9 +11,9 @@ const dummyHash=await argon2.hash(randomBytes(32),{type:argon2.argon2id})
 export const requestActors=new WeakMap<Request,Actor>()
 export const accountId=(req:Request)=>req.session.accountId??(req.session.actor?.role==='dm'?req.session.actor.id:undefined)
 export async function authenticateAccount(pool:Pool,email:string,password:string){
- const user=(await pool.query('SELECT id,password_hash FROM users WHERE email=$1 AND disabled_at IS NULL',[email.trim().toLowerCase()])).rows[0]
+ const user=(await pool.query<{id:string;password_hash:string;auth_version:number}>('SELECT id,password_hash,auth_version FROM users WHERE email=$1 AND disabled_at IS NULL',[email.trim().toLowerCase()])).rows[0]
  const valid=await argon2.verify(user?.password_hash??dummyHash,password)
- return valid&&user?{id:user.id as string}:false
+ return valid&&user?{id:user.id,authVersion:user.auth_version}:false
 }
 export async function actorForCampaign(pool:Pick<Pool,'query'>,req:Request,campaignId?:string):Promise<Actor>{
  const id=accountId(req)
@@ -37,10 +37,11 @@ export async function sessionView(pool:Pool,req:Request){
  try{actor=await actorForCampaign(pool,req,campaignId??undefined)}catch{campaignId=null;if(account)actor={role:'dm',id:account.id}}
  return{account,actor,campaignId}
 }
-export async function beginAccountSession(pool:Pool,req:Request,id:string,campaignId?:string){
+export async function beginAccountSession(pool:Pool,req:Request,id:string,campaignId?:string,authVersion=0){
+ if(!(await pool.query('SELECT 1 FROM users WHERE id=$1 AND auth_version=$2 AND disabled_at IS NULL',[id,authVersion])).rowCount)throw new DomainError('UNAUTHENTICATED','Sign in again with your current password.')
  if(!campaignId){const c=(await pool.query(`SELECT c.id FROM campaigns c LEFT JOIN memberships m ON m.campaign_id=c.id AND m.account_id=$1 AND m.revoked_at IS NULL WHERE c.owner_id=$1 OR m.id IS NOT NULL ORDER BY (c.owner_id=$1) DESC,c.created_at LIMIT 1`,[id])).rows[0];campaignId=c?.id}
  await new Promise<void>((resolve,reject)=>req.session.regenerate(e=>e?reject(e):resolve()))
- req.session.accountId=id;req.session.actor={role:'dm',id};req.session.campaignId=campaignId;req.session.csrf=randomBytes(32).toString('base64url')
+ req.session.accountId=id;req.session.authVersion=authVersion;req.session.actor={role:'dm',id};req.session.campaignId=campaignId;req.session.csrf=randomBytes(32).toString('base64url')
  await new Promise<void>((resolve,reject)=>req.session.save(e=>e?reject(e):resolve()))
  return{...await sessionView(pool,req),csrf:req.session.csrf}
 }
@@ -56,13 +57,13 @@ export function registerAccountRoutes(app:Express,pool:Pool,limit:RequestHandler
   const legacy=Boolean(data.claimLegacy)&&!accountId(req)&&req.session.actor?.role==='player'?req.session.actor.id:undefined
   if(!data.token&&!legacy)throw new DomainError('FORBIDDEN','A valid invitation or authenticated legacy membership is required.')
   const authenticatedId=accountId(req)
-  let id=authenticatedId,hash:string|undefined
+  let id=authenticatedId,hash:string|undefined,authVersion=req.session.authVersion??0
   if(newAccount){if(id)throw new DomainError('INVALID','Sign out before creating another account.');
    // Cheap proof check before password hashing; locked validation below remains authoritative.
    const proof=data.token?await pool.query('SELECT 1 FROM invitations WHERE token_hash=$1 AND revoked_at IS NULL AND redeemed_at IS NULL AND expires_at>now()',[hashSecret(data.token)]):await pool.query('SELECT 1 FROM memberships WHERE id=$1 AND account_id IS NULL AND revoked_at IS NULL',[legacy])
    if(!proof.rowCount)throw new DomainError('FORBIDDEN','Invitation is invalid or expired.')
    const c=credentials.parse({email:data.email,password:data.password});hash=await argon2.hash(c.password,{type:argon2.argon2id});data.email=c.email;data.password=undefined;id=randomUUID();displayName.parse(data.displayName)}
-  else if(legacyLogin){const c=credentials.safeParse({email:data.email,password:data.password});if(!c.success)throw new DomainError('UNAUTHENTICATED','Invalid email or password.');const user=await authenticateAccount(pool,c.data.email,c.data.password);if(!user)throw new DomainError('UNAUTHENTICATED','Invalid email or password.');id=user.id}
+  else if(legacyLogin){const c=credentials.safeParse({email:data.email,password:data.password});if(!c.success)throw new DomainError('UNAUTHENTICATED','Invalid email or password.');const user=await authenticateAccount(pool,c.data.email,c.data.password);if(!user)throw new DomainError('UNAUTHENTICATED','Invalid email or password.');id=user.id;authVersion=user.authVersion}
   else if(!id)throw new DomainError('UNAUTHENTICATED','Sign in before accepting this invitation.')
   const account=id!
   try{
@@ -74,7 +75,7 @@ export function registerAccountRoutes(app:Express,pool:Pool,limit:RequestHandler
     if(data.token&&(!invitation||invitation.revoked_at||invitation.redeemed_at||new Date(invitation.expires_at).getTime()<=Date.now()))throw new DomainError('FORBIDDEN','Invitation is invalid or expired.')
     const target=invitation?.membership_id??legacy
     if(hash)await db.query('INSERT INTO users(id,email,password_hash,display_name) VALUES($1,$2,$3,$4)',[account,data.email,hash,data.displayName])
-    if(!(await db.query('SELECT 1 FROM users WHERE id=$1 AND disabled_at IS NULL',[account])).rowCount)throw new DomainError('UNAUTHENTICATED','Sign in again.')
+    if(!(await db.query('SELECT 1 FROM users WHERE id=$1 AND auth_version=$2 AND disabled_at IS NULL FOR UPDATE',[account,authVersion])).rowCount)throw new DomainError('UNAUTHENTICATED','Sign in again.')
     const existing=(await db.query('SELECT * FROM memberships WHERE campaign_id=$1 AND account_id=$2 FOR UPDATE',[hint.campaign_id,account])).rows[0]
     let memberId=existing?.id as string|undefined
     if(target){
@@ -94,7 +95,7 @@ export function registerAccountRoutes(app:Express,pool:Pool,limit:RequestHandler
     req.session.campaignId=result.campaignId;await new Promise<void>((resolve,reject)=>req.session.save(e=>e?reject(e):resolve()))
     return{...await sessionView(pool,req),csrf:req.session.csrf,membershipId:result.memberId}
    }
-   return{...await beginAccountSession(pool,req,account,result.campaignId),membershipId:result.memberId}
+   return{...await beginAccountSession(pool,req,account,result.campaignId,authVersion),membershipId:result.memberId}
   }catch(error){if((error as{code?:string}).code==='23505')throw new DomainError('INVALID','Unable to create this account. Try signing in.');throw error}
  }
  app.post('/api/auth/player-register',limit,async(req,res)=>res.status(201).json(await join(req,true)))

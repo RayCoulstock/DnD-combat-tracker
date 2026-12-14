@@ -4,12 +4,16 @@ import type { Pool } from './db.ts'
 import type { Actor } from '../shared/domain.ts'
 export const hashSecret = (value: string) => createHash('sha256').update(value).digest('hex')
 declare module 'express-session' {
-  interface SessionData { csrf: string; actor: Actor; accountId?:string; campaignId?: string }
+  interface SessionData { csrf: string; actor: Actor; accountId?:string; authVersion?:number; campaignId?: string }
 }
 export class PgSessionStore extends session.Store {
   constructor(private pool: Pool) { super() }
   get(sid: string, cb: (err: unknown, data?: session.SessionData | null) => void) {
-    this.pool.query('SELECT data FROM auth_sessions WHERE sid_hash=$1 AND expires_at>now()', [hashSecret(sid)])
+    this.pool.query(`SELECT s.data FROM auth_sessions s
+      LEFT JOIN users u ON u.id=COALESCE(s.data->>'accountId',
+        CASE WHEN s.data->'actor'->>'role'='dm' THEN s.data->'actor'->>'id' END)::uuid
+      WHERE s.sid_hash=$1 AND s.expires_at>now()
+        AND (u.id IS NULL OR u.auth_version=COALESCE((s.data->>'authVersion')::integer,0))`, [hashSecret(sid)])
       .then(r => cb(null, r.rows[0]?.data ?? null)).catch(cb)
   }
   set(sid: string, data: session.SessionData, cb?: (err?: unknown) => void) {

@@ -21,6 +21,7 @@ import { registerAssetRoutes } from './assets.ts'
 import { FilesystemAssetStorage, type AssetStorage } from './asset-storage.ts'
 import { assetLimits, type AssetLimits } from './asset-config.ts'
 import { registerMapRoutes } from './maps.ts'
+import { registerPlayerPasswordResets } from './player-password-resets.ts'
 import { transaction, type Pool } from './db.ts'
 import { authorize, execute, loadState, persistState, snapshot, sessionState } from './game.ts'
 import { artworkStorage, embedArtwork } from './artwork.ts'
@@ -89,11 +90,11 @@ export function createApplication({ pool, secret, origin, production = false, al
     const data = credentials.safeParse(req.body)
     if (!data.success) return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Invalid email or password.' } })
     req.body = data.data
-    passport.authenticate('local', async (error: unknown, user: { id: string } | false) => {
+    passport.authenticate('local', async (error: unknown, user: { id: string; authVersion: number } | false) => {
       try {
         if (error) throw error
         if (!user) throw new DomainError('UNAUTHENTICATED', 'Invalid email or password.')
-        res.json(await beginAccountSession(pool,req,user.id))
+        res.json(await beginAccountSession(pool,req,user.id,undefined,user.authVersion))
       } catch (e) { next(e) }
     })(req, res, next)
   })
@@ -128,6 +129,13 @@ export function createApplication({ pool, secret, origin, production = false, al
   registerCombatantLibraryRoutes(app,pool,requireDM)
   registerGroupPresetRoutes(app,pool,requireDM)
   registerMapRoutes(app, pool, requireDM)
+  registerPlayerPasswordResets(app, pool, origin, requireDM, authLimit, id => {
+    for (const socket of io.sockets.sockets.values()) {
+      if (accountId(socket.request as Request) !== id) continue
+      socket.emit('access.revoked', { code: 'UNAUTHENTICATED' })
+      socket.disconnect(true)
+    }
+  })
   registerFloorImageRoutes(app, pool, assetStorage, requireDM, requireActor)
   registerAssetRoutes(app, pool, assetStorage, requireDM, assetValidationLimits, requireActor)
   app.get('/api/campaigns', async (req, res) => {
@@ -153,7 +161,7 @@ export function createApplication({ pool, secret, origin, production = false, al
     const result = await transaction(pool, async db => {
       const campaign = await authorize(db, actor, campaignId)
       const encounters = actor.role === 'dm' ? (await db.query('SELECT id,name,revision FROM encounters WHERE campaign_id=$1 ORDER BY created_at', [campaignId])).rows : []
-      const members = (await db.query(actor.role==='dm'?`SELECT id,display_name AS "displayName",(account_id IS NOT NULL) AS "accountLinked",CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END AS status FROM memberships WHERE campaign_id=$1 ORDER BY created_at`:'SELECT id,display_name AS "displayName" FROM memberships WHERE campaign_id=$1 AND revoked_at IS NULL ORDER BY created_at', [campaignId])).rows
+      const members = (await db.query(actor.role==='dm'?`SELECT id,display_name AS "displayName",created_at AS "joinedAt",(account_id IS NOT NULL) AS "accountLinked",CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'revoked' END AS status FROM memberships WHERE campaign_id=$1 ORDER BY created_at`:'SELECT id,display_name AS "displayName" FROM memberships WHERE campaign_id=$1 AND revoked_at IS NULL ORDER BY created_at', [campaignId])).rows
       const invitations = actor.role === 'dm' ? (await db.query('SELECT id,expires_at,redeemed_at,revoked_at,membership_id AS "membershipId" FROM invitations WHERE campaign_id=$1 ORDER BY created_at DESC LIMIT 30', [campaignId])).rows : []
       return { id: campaignId, name: campaign.name, activeEncounterId: campaign.active_encounter_id, sessionActive: campaign.session_active, encounters, members, invitations }
     })
@@ -214,6 +222,7 @@ export function createApplication({ pool, secret, origin, production = false, al
     await transaction(pool, async db => {
       await db.query('SELECT id FROM campaigns WHERE id=$1 FOR UPDATE', [campaignId]); await authorize(db, requireDM(req), campaignId)
       if(!(await db.query('UPDATE memberships SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1 AND campaign_id=$2 RETURNING id', [memberId, campaignId])).rowCount)throw new DomainError('NOT_FOUND','Member unavailable.')
+      await db.query('DELETE FROM player_password_resets WHERE membership_id=$1', [memberId])
       await db.query('UPDATE invitations SET revoked_at=COALESCE(revoked_at,now()) WHERE membership_id=$1 AND campaign_id=$2 AND redeemed_at IS NULL',[memberId,campaignId])
       await db.query("DELETE FROM auth_sessions WHERE data->'actor'->>'id'=$1", [memberId])
     }); await broadcast(campaignId); res.json({ ok: true })
@@ -326,9 +335,12 @@ export function createApplication({ pool, secret, origin, production = false, al
     await presence(campaignId)
   }
   async function presence(campaignId: string) {
-    const members = (await pool.query('SELECT id,display_name AS "displayName" FROM memberships WHERE campaign_id=$1 AND revoked_at IS NULL ORDER BY created_at', [campaignId])).rows
-    const connected = new Set([...io.sockets.sockets.values()].filter(s => rooms.get(s.id) === campaignId).map(s => s.data.actor?.id))
-    io.to(campaignId).emit('presence.changed', members.map(m => ({ ...m, connected: connected.has(m.id) })))
+    const members = (await pool.query('SELECT id,display_name AS "displayName",(account_id IS NOT NULL) AS "accountLinked" FROM memberships WHERE campaign_id=$1 AND revoked_at IS NULL ORDER BY created_at', [campaignId])).rows
+    const sockets = [...io.sockets.sockets.values()].filter(socket => rooms.get(socket.id) === campaignId)
+    const connected = new Set(sockets.map(socket => socket.data.actor?.id))
+    const presence = members.map(({ id, displayName, accountLinked }) => ({ id, displayName, accountLinked, connected: connected.has(id) }))
+    const publicPresence = presence.map(({ id, displayName, connected }) => ({ id, displayName, connected }))
+    for (const socket of sockets) socket.emit('presence.changed', socket.data.actor?.role === 'dm' ? presence : publicPresence)
   }
   io.on('connection', socket => {
     let count = 0; let windowStart = Date.now()
