@@ -1,0 +1,139 @@
+.dungeon-builder[data-editing=true] {
+  --grimoire-ink: #17142b;
+  --grimoire-stone: #342c49;
+  --grimoire-gold: #a08a59;
+  --grimoire-text: #f1ebff;
+  --grimoire-accent: #a1e7fa;
+}
+
+.dungeon-builder[data-editing=true] .editor-palette,
+.dungeon-builder[data-editing=true] .workspace-inspector {
+  border: 3px solid var(--grimoire-stone);
+  box-shadow: inset 0 0 0 1px var(--grimoire-gold), 0 6px 18px #100c1d66;
+  border-radius: 9px;
+}
+
+.dungeon-builder[data-editing=true] .editor-palette,
+.dungeon-builder[data-editing=true] .builder-tools .inspector-header,
+.dungeon-builder[data-editing=true] .context-inspector-header {
+  background: var(--grimoire-ink);
+  color: var(--grimoire-text);
+}
+
+.dungeon-builder[data-editing=true] .editor-palette button {
+  color: var(--grimoire-text);
+}
+
+.dungeon-builder .editor-palette button > svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  margin: 0 auto 3px;
+}
+
+.dungeon-builder[data-editing=true] .editor-palette button[aria-pressed=true] {
+  background: #29264a;
+  color: var(--grimoire-accent);
+  border-color: #587da4;
+}
+
+.dungeon-builder .builder-tools .inspector-header h2 {
+  color: #edce82;
+}
+
+.dungeon-builder .inspector-scroll [hidden] {
+  display: none !important;
+}
+
+.dungeon-builder .inspector-scroll .grimoire-snap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+}
+
+.floating-object-toolbar.grimoire-wheel {
+  width: clamp(150px, 19vw, 232px);
+  aspect-ratio: 1;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.grimoire-wheel-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid var(--grimoire-gold);
+  background: radial-gradient(circle, transparent 34%, #958160 35%, #17142bf0 36%);
+  box-shadow: 0 4px 20px #100c1d77;
+}
+
+.grimoire-wheel button {
+  pointer-events: auto;
+  color: var(--grimoire-text);
+  background: var(--grimoire-ink);
+  border-color: #5b4f76;
+}
+
+.grimoire-wheel button:hover,
+.grimoire-wheel button:focus-visible {
+  background: #322d59;
+  color: var(--grimoire-accent);
+  outline: 2px solid #81cadf;
+}
+
+.grimoire-wheel button:disabled {
+  opacity: .55;
+}
+
+.grimoire-wheel button svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+  margin: auto;
+}
+
+.grimoire-wheel-ring button,
+.grimoire-wheel .grimoire-wheel-centre {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: clamp(30px, 3.2vw, 42px);
+  height: clamp(30px, 3.2vw, 42px);
+  min-height: 0;
+  border-radius: 50%;
+}
+
+.grimoire-wheel .grimoire-wheel-centre {
+  left: 50%;
+  top: 50%;
+  background: #17142bbc;
+}
+
+.grimoire-wheel [data-axis=X] { color: #ff9da8; }
+.grimoire-wheel [data-axis=Y] { color: #9af0ad; }
+.grimoire-wheel [data-axis=Z] { color: #9bcaff; }
+
+.grimoire-wheel-caption,
+.grimoire-wheel-panel {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--grimoire-gold);
+  border-radius: 6px;
+  background: var(--grimoire-ink);
+  color: var(--grimoire-text);
+}
+
+.grimoire-wheel-caption { top: 100%; }
+.grimoire-wheel-caption strong { max-width: 138px; }
+.grimoire-wheel-panel { top: 36%; pointer-events: auto; }
+.grimoire-wheel-panel form { min-width: 110px; }
+.grimoire-wheel-panel input { width: 100%; }

@@ -21,9 +21,10 @@ const objectId = z.string().min(1).max(100).regex(/^[A-Za-z0-9_:-]+$/).refine(s 
 const coordinate = z.number().int().min(0).max(50)
 export const cellSchema = z.object({ x: coordinate, z: coordinate }).strict()
 const size = z.number().int().min(4).max(50)
-export const wallSchema = z.object({ id: objectId, x: coordinate, z: coordinate, axis: z.enum(['H', 'V']), material: z.enum(['stone', 'wood']), visual: architecturalVisualSchema.optional() }).strict()
-export const doorSchema = z.object({ id: objectId, wallId: objectId, state: z.enum(['open', 'closed', 'locked']), visual: architecturalVisualSchema.optional() }).strict()
-export const proceduralPropSchema = z.object({ id: objectId, type: z.enum(propTypes), scale:z.number().finite().min(.1).max(10).optional(), position: cellSchema, rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]) }).strict()
+const elementLabel = z.string().trim().min(1).max(150)
+export const wallSchema = z.object({ id: objectId, x: coordinate, z: coordinate, axis: z.enum(['H', 'V']), material: z.enum(['stone', 'wood']), visual: architecturalVisualSchema.optional(),label:elementLabel.optional() }).strict()
+export const doorSchema = z.object({ id: objectId, wallId: objectId, state: z.enum(['open', 'closed', 'locked']), visual: architecturalVisualSchema.optional(),label:elementLabel.optional() }).strict()
+export const proceduralPropSchema = z.object({ id: objectId, type: z.enum(propTypes), label:z.string().trim().min(1).max(150).optional(), verticalOffset:z.number().finite().min(-10).max(20).optional(), scale:z.number().finite().min(.1).max(10).optional(), position: cellSchema, rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]) }).strict()
 export type ProceduralProp = z.infer<typeof proceduralPropSchema>
 export const propSchema = z.discriminatedUnion('type', [proceduralPropSchema, scenerySchema])
 const geometryShape = z.object({
@@ -193,11 +194,14 @@ export const mapCommandSchemas = [
   z.object({ type: z.literal('map.wall.visual'), wallId: objectId, visual: architecturalVisualSchema.nullable() }).extend({levelId:objectId.optional()}).strict(),
   z.object({ type: z.literal('map.door.visual'), doorId: objectId, visual: architecturalVisualSchema.nullable() }).extend({levelId:objectId.optional()}).strict(),
   z.object({ type: z.literal('map.wall.remove'), wallId: objectId }).extend({levelId:objectId.optional()}).strict(),
+  z.object({type:z.literal('map.edge.transform'),wallId:objectId,x:coordinate,z:coordinate,axis:z.enum(['H','V']),duplicateDoorId:objectId.optional(),duplicate:z.boolean().default(false),levelId:objectId.optional()}).strict(),
+  z.object({type:z.literal('map.edge.rename'),kind:z.enum(['wall','door']),id:objectId,label:elementLabel,levelId:objectId.optional()}).strict(),
   z.object({ type: z.literal('map.door.place'), door: doorSchema }).extend({levelId:objectId.optional()}).strict(),
   z.object({ type: z.literal('map.door.update'), doorId: objectId, state: z.enum(['open', 'closed', 'locked']) }).extend({levelId:objectId.optional()}).strict(),
   z.object({ type: z.literal('map.door.remove'), doorId: objectId }).extend({levelId:objectId.optional()}).strict(),
   z.object({ type: z.literal('map.prop.place'), prop: propSchema }).extend({levelId:objectId.optional()}).strict(),
-  z.object({type:z.literal('map.prop.transform'),propId:objectId,position:cellSchema,rotation:proceduralPropSchema.shape.rotation,scale:z.number().finite().min(.1).max(10)}).extend({levelId:objectId.optional()}).strict(),
+  z.object({type:z.literal('map.prop.transform'),propId:objectId,position:cellSchema,rotation:proceduralPropSchema.shape.rotation,scale:z.number().finite().min(.1).max(10),verticalOffset:proceduralPropSchema.shape.verticalOffset}).extend({levelId:objectId.optional()}).strict(),
+  z.object({type:z.literal('map.prop.rename'),propId:objectId,label:z.string().trim().min(1).max(150)}).extend({levelId:objectId.optional()}).strict(),
   z.object({ type: z.literal('map.prop.rotate'), propId: objectId, rotation: proceduralPropSchema.shape.rotation }).extend({levelId:objectId.optional()}).strict(),
   z.object({ type: z.literal('map.prop.remove'), propId: objectId }).extend({levelId:objectId.optional()}).strict(),
   z.object({ type: z.literal('map.scenery.place'), prop: scenerySchema }).extend({levelId:objectId.optional()}).strict(),
@@ -274,6 +278,34 @@ function editSingleMap(frame: MapFrame, history: MapHistory, command: MapCommand
       case 'map.wall.place': if(command.wall.visual) map.schemaVersion=Math.max(3,map.schemaVersion) as 3 | 4 | 5 | 6; map.walls = [...map.walls.filter(w => w.id !== command.wall.id), command.wall]; break
       case 'map.wall.remove':
         requireId(map.walls, command.wallId); map.walls = map.walls.filter(w => w.id !== command.wallId); map.doors = map.doors.filter(d => d.wallId !== command.wallId); break
+      case 'map.edge.rename':
+        if(command.kind==='door'){
+          requireId(map.doors,command.id)
+          map.doors=map.doors.map(door=>door.id===command.id?{...door,label:command.label}:door)
+        }else{
+          requireId(map.walls,command.id)
+          map.walls=map.walls.map(wall=>wall.id===command.id?{...wall,label:command.label}:wall)
+        }
+        break
+      case 'map.edge.transform': {
+        const source=map.walls.find(wall=>wall.id===command.wallId)
+        if(!source)throw new Error('Selected edge no longer exists.')
+        const {x,z,axis,duplicate,duplicateDoorId}=command
+        const id=wallKey(axis,x,z)
+        if(x>map.width||z>map.height||(axis==='H'&&x===map.width)||(axis==='V'&&z===map.height))throw new Error('The destination lies outside the map.')
+        if(map.walls.some(wall=>wall.id===id))throw new Error('The destination edge is occupied.')
+        const wall={...source,id,x,z,axis}
+        if(duplicate){
+          const door=map.doors.find(door=>door.wallId===source.id)
+          if(door&&(!duplicateDoorId||map.doors.some(existing=>existing.id===duplicateDoorId)))throw new Error('A unique duplicate door ID is required.')
+          map.walls.push(wall)
+          if(door&&duplicateDoorId)map.doors.push({...door,id:duplicateDoorId,wallId:id})
+        }else{
+          map.walls=map.walls.map(existing=>existing.id===source.id?wall:existing)
+          map.doors=map.doors.map(door=>door.wallId===source.id?{...door,wallId:id}:door)
+        }
+        break
+      }
       case 'map.door.place': if(command.door.visual) map.schemaVersion=Math.max(3,map.schemaVersion) as 3 | 4 | 5 | 6; map.doors = [...map.doors.filter(d => d.wallId !== command.door.wallId), command.door]; break
       case 'map.door.update': requireId(map.doors, command.doorId); map.doors = map.doors.map(d => d.id === command.doorId ? { ...d, state: command.state } : d); break
       case 'map.door.remove': requireId(map.doors, command.doorId); map.doors = map.doors.filter(d => d.id !== command.doorId); break
@@ -283,7 +315,9 @@ function editSingleMap(frame: MapFrame, history: MapHistory, command: MapCommand
         if (map.props.some(p => p.id === command.prop.id)) throw new Error('Duplicate prop ID.')
         map.props.push(command.prop); break
       case 'map.prop.transform':
-        requireId(map.props.filter(p=>!isScenery(p)),command.propId);map.props=map.props.map(p=>p.id===command.propId?{...p,position:command.position,rotation:command.rotation,scale:command.scale}:p);break
+        requireId(map.props.filter(p=>!isScenery(p)),command.propId);map.props=map.props.map(p=>p.id===command.propId?{...p,position:command.position,rotation:command.rotation,scale:command.scale,...(command.verticalOffset===undefined?{}:{verticalOffset:command.verticalOffset})}:p);break
+      case 'map.prop.rename':
+        requireId(map.props,command.propId);map.props=map.props.map(p=>p.id===command.propId?{...p,label:command.label}:p);break
       case 'map.prop.rotate': requireId(map.props, command.propId); map.props = map.props.map(p => p.id === command.propId ? { ...p, rotation: command.rotation } : p); break
       case 'map.scenery.update': {
         const prop = map.props.filter(isScenery).find(p => p.id === command.propId)

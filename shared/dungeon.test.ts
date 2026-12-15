@@ -30,6 +30,17 @@ test('floor, wall, door and prop edits undo/redo without orphaning doors', () =>
   for (let i = 0; i < 30; i++) edit({ type: 'map.floor.paint', cells: [{ x: 0, z: 0 }], material: i % 2 ? 'wood' : 'dirt' })
   assert.equal(result.history.undo.length, 20)
 })
+test('moving and duplicating a door edge preserves its state and supports undo', () => {
+  const original = frame()
+  original.document!.walls = [canonicalWall(2, 3, 'north')]
+  original.document!.doors = [{id:'oak-door',wallId:'H:2:3',state:'locked',label:'Oak door'}]
+  const moved=editMap(original,emptyHistory(),{type:'map.edge.transform',wallId:'H:2:3',x:3,z:3,axis:'V',duplicate:false})
+  assert.deepEqual(moved.frame.document!.doors,[{id:'oak-door',wallId:'V:3:3',state:'locked',label:'Oak door'}])
+  const duplicated=editMap(moved.frame,moved.history,{type:'map.edge.transform',wallId:'V:3:3',x:4,z:3,axis:'V',duplicate:true,duplicateDoorId:'second-door'})
+  assert.equal(duplicated.frame.document!.doors.find(door=>door.id==='second-door')?.wallId,'V:4:3')
+  assert.throws(()=>editMap(duplicated.frame,duplicated.history,{type:'map.edge.transform',wallId:'V:4:3',x:3,z:3,axis:'V',duplicate:false}),/occupied/)
+  assert.deepEqual(editMap(duplicated.frame,duplicated.history,{type:'map.undo'}).frame,moved.frame)
+})
 test('old encounter files stay flat; malformed dungeon imports are atomic; players cannot edit', () => {
   const old = importEncounter({ version: 1, round: 3, combatants: [] })
   assert.equal(old.dungeonMap, undefined)

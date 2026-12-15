@@ -13,7 +13,8 @@ export default function ToolbarProjection({target,position}:{target:RefObject<HT
   if(point.z>1||point.z< -1||right<=left||bottom<=top){node.setAttribute('hidden','');return}
   node.removeAttribute('hidden');node.style.setProperty('max-width',`${Math.max(40,right-left)}px`);node.style.setProperty('max-height',`${Math.max(40,bottom-top)}px`);const w=node.offsetWidth,h=node.offsetHeight
   node.style.setProperty('left',`${Math.max(8,Math.min(right-w,Math.max(left,canvas.left+(point.x+1)*canvas.width/2-w/2)))}px`)
-  node.style.setProperty('top',`${Math.max(8,Math.min(bottom-h,Math.max(top,canvas.top+(1-point.y)*canvas.height/2-h-16)))}px`)
+  const wheel=node.classList.contains('grimoire-wheel')
+  node.style.setProperty('top',`${Math.max(top,Math.min(bottom-h,canvas.top+(1-point.y)*canvas.height/2-(wheel?h/2:h+16)))}px`)
  })
  return null
 }

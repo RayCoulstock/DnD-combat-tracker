@@ -90,7 +90,7 @@ export const DungeonScene = memo(function DungeonScene({ map, editor, assetScope
       const props = map.props.filter((p): p is ProceduralProp => p.type === type)
       return propParts[type].map((part, i) => <Instances key={`${type}:${i}`} color={part.color} shape={part.shape} emissive={part.glow} transforms={props.map(p => {
         const a = p.rotation * Math.PI / 180
-        return { position: [p.position.x - map.width / 2 + .5 + (p.scale??1)*(part.offset[0] * Math.cos(a) + part.offset[2] * Math.sin(a)), part.offset[1]*(p.scale??1), p.position.z - map.height / 2 + .5 + (p.scale??1)*(part.offset[2] * Math.cos(a) - part.offset[0] * Math.sin(a))], rotation: a, scale: part.scale.map(v=>v*(p.scale??1)) as [number,number,number] }
+        return { position: [p.position.x - map.width / 2 + .5 + (p.scale??1)*(part.offset[0] * Math.cos(a) + part.offset[2] * Math.sin(a)), part.offset[1]*(p.scale??1)+(p.verticalOffset??0), p.position.z - map.height / 2 + .5 + (p.scale??1)*(part.offset[2] * Math.cos(a) - part.offset[0] * Math.sin(a))], rotation: a, scale: part.scale.map(v=>v*(p.scale??1)) as [number,number,number] }
       })} onHit={editor && ['select', 'erase'].includes(editor.tool) ? index => editor.onHit({ cell: props[index].position, wall: canonicalWall(props[index].position.x, props[index].position.z, 'north'), kind: 'prop', objectId: props[index].id }) : undefined} />)
     })}
     {editor?.selectedId && map.walls.filter(w => w.id === editor.selectedId || map.doors.some(d => d.id === editor.selectedId && d.wallId === w.id)).map(w => { const t = wallTransform(w, map); return <mesh key={w.id} position={t.position} scale={t.scale}><boxGeometry /><meshBasicMaterial color="#70c8ff" wireframe /></mesh> })}
