@@ -45,6 +45,7 @@ test('three populated levels retain images, geometry, transforms, tokens, drafts
   await editor.getByRole('button',{name:'Select',exact:true}).click();await expect(editor.getByRole('button',{name:'Select',exact:true})).toHaveAttribute('aria-pressed','true');await clickSceneryTriangle(page)
   const properties=editor.getByRole('region',{name:'Selected scenery properties',exact:true});await expect(properties).toBeVisible();await properties.getByLabel('Scenery rotation (degrees)',{exact:true}).fill('45');await properties.getByLabel('Scenery scale',{exact:true}).fill('2');await properties.getByLabel('Scenery vertical offset',{exact:true}).fill('1.25');await properties.getByRole('button',{name:'Apply scenery transform',exact:true}).click()
   await expect.poll(async()=>(await api(page,path+'/snapshot')).state.dungeonMap.props[0].scale).toBe(2)
+  await editor.getByRole('button',{name:'Map settings',exact:true}).click()
   await editor.getByRole('button',{name:'Duplicate Ground Floor',exact:true}).click()
   const copy=editor.getByRole('region',{name:'Level: Ground Floor copy',exact:true});await copy.getByLabel('Ground Floor copy name',{exact:true}).fill('Cellar');await copy.getByLabel('Ground Floor copy elevation',{exact:true}).fill('-10');await copy.getByRole('button',{name:'Apply level settings',exact:true}).click()
   await expect(editor.getByRole('region',{name:'Level: Cellar',exact:true})).toBeVisible()

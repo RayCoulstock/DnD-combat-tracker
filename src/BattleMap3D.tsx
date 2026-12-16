@@ -25,7 +25,7 @@ import { isModalOpen } from './modalState'
 import FloatingObjectToolbar,{type ObjectToolbarContext} from './FloatingObjectToolbar'
 import ToolbarProjection from './ToolbarProjection'
 import {useEffect,useState} from 'react'
-import {TOUCH} from 'three'
+import {TOUCH, Vector3} from 'three'
 import TacticalScene,{TacticalSurface,type TacticalInteraction} from './TacticalScene'
 import {useTacticalTools} from './useTacticalTools'
 import type {TacticalObject,TacticalRecord} from '../shared/tactical'
@@ -82,6 +82,7 @@ export interface BattleMap3DProps {
   combatantActions?:React.ReactNode
   canvasTools?:React.ReactNode
   editorInspector?:React.ReactNode
+  editorSelection?:boolean
   inspectorOpen?:boolean
   onInspectorOpen?:(open:boolean)=>void
   historyControls?:React.ReactNode
@@ -264,6 +265,29 @@ export default function BattleMap3D(input: BattleMap3DProps) {
   }
   const selectToken=(id:string|number)=>{setDismissed(null);tools.cancel();props.onSelectToken(id);openInspector()}
   const controlsRef = useRef<OrbitControlsImpl>(null)
+  const keyboardActive = props.keyboardActive
+  useEffect(() => {
+    const forward = new Vector3(), right = new Vector3()
+    const pan = (event: KeyboardEvent) => {
+      if (keyboardActive === false || !shellRef.current?.getClientRects().length || event.defaultPrevented ||
+          event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.isComposing || isModalOpen() ||
+          event.target instanceof HTMLElement && (event.target.isContentEditable ||
+            event.target.closest('input,textarea,select,[role=menu],[role=dialog]'))) return
+      const key = event.key.toLowerCase()
+      const controls = controlsRef.current
+      if (!controls || !['w', 'a', 's', 'd'].includes(key)) return
+      event.preventDefault()
+      right.setFromMatrixColumn(controls.object.matrixWorld, 0).setY(0).normalize()
+      forward.set(right.z, 0, -right.x)
+      const step = Math.max(.25, controls.object.position.distanceTo(controls.target) * .025)
+      const delta = (key === 'w' || key === 's' ? forward : right).multiplyScalar(key === 'w' || key === 'd' ? step : -step)
+      controls.target.add(delta)
+      controls.object.position.add(delta)
+      controls.update()
+    }
+    window.addEventListener('keydown', pan)
+    return () => window.removeEventListener('keydown', pan)
+  }, [keyboardActive])
   const [rosterExpanded,setRosterExpanded]=useWorkspacePreference('map.rosterExpanded',false)
   const resetCamera = () => {const c=controlsRef.current;if(c){c.reset();const dy=elevationToWorld(activeLevel?.elevationFeet??0)-c.target.y;c.target.y+=dy;c.object.position.y+=dy;c.update()}}
   const showGrid=(activeLevel&&surfaceMode(activeLevel)==='image'?activeLevel.floorImage?.showGrid:undefined)??props.map.showGrid
@@ -330,11 +354,11 @@ export default function BattleMap3D(input: BattleMap3DProps) {
     </div>
     <aside className="workspace-inspector" data-ui-zone="C3" aria-label="Contextual inspector" hidden={!inspectorOpen}>
      <header className="context-inspector-header"><strong>{props.editing?'Map editor':'Inspector'}</strong><Button onClick={()=>openInspector(false)}>Hide panel »</Button></header>
-     <div ref={tacticalDrawerRef}><InspectorSection title="Tactical tools" open={tacticsOpen} onOpenChange={setTacticsOpen}>{tools.controls}</InspectorSection></div>
+     <div ref={tacticalDrawerRef} hidden={props.editorSelection}><InspectorSection title="Tactical tools" open={tacticsOpen} onOpenChange={setTacticsOpen}>{tools.controls}</InspectorSection></div>
      {props.editorInspector}<div hidden={props.editing}>
       {selectedCombatant&&<InspectorSection title={selectedCombatant.name} defaultOpen><p>{!props.playerId||selectedCombatant.ownerId===props.playerId||selectedCombatant.hpShown?`${selectedCombatant.hp}/${selectedCombatant.maxHp} HP · `:''}Initiative {selectedCombatant.initiative} · {allegianceLabels[selectedCombatant.side]}</p><p>{selectedCombatant.conditions?.join(', ')||'No active conditions'}</p>{props.combatantDetails}{props.combatantActions}{props.onAppearance&&props.actor?.role!=='player'&&<Button onClick={props.onAppearance}>Appearance</Button>}</InspectorSection>}
      </div>
-      {input.actor?.role!=='player'&&levels.length>1&&input.onCommand&&<form className="combatant-transfer" onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);setMapError('');void input.onCommand!({type:'combatant.floor.transfer',combatantId:String(data.get('combatant')),floorId:String(data.get('floor')),destination:{x:Number(data.get('x')),z:Number(data.get('z'))}}).catch(error=>setMapError(error.message))}}>
+      {!props.editorSelection&&input.actor?.role!=='player'&&levels.length>1&&input.onCommand&&<form className="combatant-transfer" onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);setMapError('');void input.onCommand!({type:'combatant.floor.transfer',combatantId:String(data.get('combatant')),floorId:String(data.get('floor')),destination:{x:Number(data.get('x')),z:Number(data.get('z'))}}).catch(error=>setMapError(error.message))}}>
        <label>Transfer combatant<select aria-label="Transfer combatant" name="combatant">{input.combatants.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
        <label>Destination level<select aria-label="Transfer destination level" name="floor" defaultValue={activeId}>{levels.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
        <label>X square<input name="x" aria-label="Transfer X" type="number" min={0} max={49} defaultValue={0} required/></label><label>Z square<input name="z" aria-label="Transfer Z" type="number" min={0} max={49} defaultValue={0} required/></label>

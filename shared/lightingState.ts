@@ -9,7 +9,7 @@ export function attachmentParent(attachment:NonNullable<PointLightSource['attach
  let parent:{x:number;z:number;rotation:number;scale:number;height:number;floorId:string;visible:boolean;placed:boolean}|undefined
  if(attachment.kind==='scenery'){
   const floor=state.dungeonMap&&dungeonLevels(state.dungeonMap).find(l=>l.id===attachment.floorId),prop=floor?.props.find(p=>p.id===attachment.id)
-  if(prop)parent={x:prop.position.x,z:prop.position.z,rotation:prop.rotation,scale:prop.scale??1,height:('verticalOffset'in prop?prop.verticalOffset:0)*5,floorId:floor!.id,visible:!('visible'in prop)||prop.visible,placed:true}
+  if(prop)parent={x:prop.position.x,z:prop.position.z,rotation:prop.rotation,scale:prop.scale??1,height:(prop.verticalOffset??0)*5,floorId:floor!.id,visible:!('visible'in prop)||prop.visible,placed:true}
  }else{
   const c=state.combatants.find(c=>String(c.id)===attachment.id),p=c&&state.battleMap.tokens[String(c.id)]
   if(c&&p)parent={x:p.x,z:p.z,rotation:c.miniature?.rotation??0,scale:c.miniature?.scale??1,height:((c.miniature?.verticalOffset??0)+(c.miniature?.showBase?.12:0))*5,floorId:c.floorId??primaryLevelId(state.dungeonMap),visible:c.visible!==false,placed:!c.unplaced}
