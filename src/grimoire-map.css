@@ -1,40 +1,148 @@
-.dungeon-builder[data-editing=true] {
+body:has(.dungeon-builder[data-editing=true]:not([hidden] *)) :is(
+  .ledger-appbar, .ledger-sessionbar, .dungeon-builder[data-editing=true], .ledger-floating
+) {
   --grimoire-ink: #17142b;
   --grimoire-stone: #342c49;
   --grimoire-gold: #a08a59;
   --grimoire-text: #f1ebff;
   --grimoire-accent: #a1e7fa;
+  --ledger-dark: #17142b;
+  --ledger-dark-well: #211b38;
+  --ledger-dark-hover: #342c49;
+  --ledger-dark-focus: #a1e7fa;
+  --ledger-surface: #17142b;
+  --ledger-card: #211b38;
+  --ledger-well: #2c2544;
+  --ledger-line: #514564;
+  --ledger-line-strong: #655574;
+  --ledger-control-line: #655574;
+  --ledger-ink: #f1ebff;
+  --ledger-muted: #c0b5d0;
+  --ledger-focus: #a1e7fa;
+  --ledger-accent: #a1e7fa;
+  --ledger-accent-hover: #c7f2ff;
+  color-scheme: dark;
 }
 
-.dungeon-builder[data-editing=true] .editor-palette,
+.dungeon-builder[data-editing=true] .tabletop-shell .ledger-canvas-dock,
 .dungeon-builder[data-editing=true] .workspace-inspector {
   border: 3px solid var(--grimoire-stone);
   box-shadow: inset 0 0 0 1px var(--grimoire-gold), 0 6px 18px #100c1d66;
   border-radius: 9px;
 }
 
-.dungeon-builder[data-editing=true] .editor-palette,
+body:has(.dungeon-builder[data-editing=true]:not([hidden] *)) .ledger-appbar {
+  --ledger-surface: #f1ebff;
+  border-bottom: 1px solid #655574;
+}
+
+body:has(.dungeon-builder[data-editing=true]:not([hidden] *)) .ledger-appbar .ledger-brand {
+  color: #edce82;
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell .ledger-canvas-dock,
 .dungeon-builder[data-editing=true] .builder-tools .inspector-header,
-.dungeon-builder[data-editing=true] .context-inspector-header {
+.dungeon-builder[data-editing=true] .context-inspector-header,
+.dungeon-builder[data-editing=true] .tabletop-shell > .workspace-inspector {
   background: var(--grimoire-ink);
   color: var(--grimoire-text);
 }
 
-.dungeon-builder[data-editing=true] .editor-palette button {
-  color: var(--grimoire-text);
+.dungeon-builder[data-editing=true] .tabletop-shell :is(.tabletop-roster, .workspace-inspector details) {
+  background: var(--ledger-card);
+  color: var(--ledger-ink);
+  border-color: var(--ledger-line);
 }
 
-.dungeon-builder .editor-palette button > svg {
-  display: block;
-  width: 17px;
-  height: 17px;
-  margin: 0 auto 3px;
+.dungeon-builder[data-editing=true] .tabletop-shell :is(.workspace-inspector details[open] > summary,
+  .builder-properties, .map-generation-actions, .dock-6 details[open], .dock-1 .transition-travel-tools[open]) {
+  background: var(--ledger-well);
+  color: var(--ledger-ink);
+  border-color: var(--ledger-line);
 }
 
-.dungeon-builder[data-editing=true] .editor-palette button[aria-pressed=true] {
-  background: #29264a;
+.dungeon-builder[data-editing=true] .tabletop-shell .workspace-inspector .builder-properties > p:has(+button) {
+  background: var(--ledger-card);
+  border-color: var(--ledger-line);
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell .workspace-inspector :is(fieldset, legend) {
+  color: var(--ledger-ink);
+  border-color: var(--ledger-line);
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell :is(.workspace-inspector, .ledger-canvas-dock, .tabletop-roster)
+  :is(input:not([type=checkbox]):not([type=range]):not([type=color]), select, textarea, button:not([aria-pressed=true])) {
+  background: var(--ledger-card);
+  color: var(--ledger-ink);
+  border-color: var(--ledger-control-line);
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell :is(input[type=checkbox], input[type=range]) {
+  accent-color: var(--grimoire-accent);
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell button[aria-pressed=true] {
+  background: #343052;
   color: var(--grimoire-accent);
   border-color: #587da4;
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell :is(button, select, summary, input, textarea):focus-visible {
+  outline-color: var(--grimoire-accent);
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell .workspace-inspector
+  :is(.ledger-button--primary, .map-generation-action, .inspector-header > button:first-of-type):not(:disabled) {
+  background: #323054;
+  color: var(--grimoire-accent);
+  border-color: #587da4;
+}
+
+.dungeon-builder[data-editing=true] .battlefield-wrap {
+  container: grimoire-field / size;
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell .ledger-canvas-dock.dock-4 {
+  width: max-content;
+  max-height: none;
+  height: auto;
+  overflow: visible;
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell .dock-4 .editor-palette {
+  display: grid;
+  grid-template-columns: repeat(var(--rail-columns, 1), 46px);
+  gap: 2px;
+  height: auto;
+  min-inline-size: 0;
+}
+
+.dungeon-builder[data-editing=true] .dock-4 .terrain-floor-tools {
+  display: contents;
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell .dock-4 button {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 3px 1px;
+  gap: 2px;
+}
+
+.dungeon-builder[data-editing=true] .tabletop-shell .dock-4 button > svg {
+  display: block;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+}
+
+@container grimoire-field (max-height: 570px) {
+  .dungeon-builder[data-editing=true] .dock-4 { --rail-columns: 2; }
+}
+
+@container grimoire-field (max-height: 355px) {
+  .dungeon-builder[data-editing=true] .dock-4 { --rail-columns: 3; }
 }
 
 .dungeon-builder .builder-tools .inspector-header h2 {
