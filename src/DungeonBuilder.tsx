@@ -349,7 +349,7 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
       {label:'Scale',run:()=>focusProperties()},{label:'Duplicate',run:()=>void dispatch(scenery?{type:'map.scenery.duplicate',propId:prop.id,newId:crypto.randomUUID(),position:{x:Math.min(document.width-1,prop.position.x+1),z:Math.min(document.height-1,prop.position.z+1)}}:{type:'map.prop.place',prop:{...prop,id:crypto.randomUUID(),position:{x:Math.min(document.width-1,prop.position.x+1),z:Math.min(document.height-1,prop.position.z+1)}}})},
       {label:'Delete',run:()=>void dispatch({type:'map.prop.remove',propId:prop.id})},{label:'Properties',run:()=>focusProperties()}
     ].map(a=>({...a,disabled:busy||!connected})),properties:<p>Advanced placement and transforms are available in the editor properties panel.</p>}
-  }else if(document&&(selectedWall||door)&&selected&&tool==='select'){
+  }else if(document&&(selectedWall||door)&&selected&&(tool==='select'||tool==='wall')){
     const w=selectedWall??document.walls.find(w=>w.id===door!.wallId)!,pose=edgePose(w,document.width,document.height)
     const visual=door?door.visual:w.visual
     const updateVisual=(change:Partial<Calibration>)=>{
@@ -366,7 +366,7 @@ export default function DungeonBuilder({ state, editing, send, connected, librar
       const id=`${axis}:${x}:${z}`
       setSelected({...selected,objectId:duplicateDoorId??door?.id??id,wall:{...w,id,x,z}})
     })
-    objectToolbar={title:door?.label??(door?`Door · ${door.state}`:w.label??'Wall'),radial:true,position:[pose.x,1+(visual?.calibration.verticalOffset??0),pose.z],disabled:busy||!connected,
+    objectToolbar={title:door?.label??(door?`Door · ${door.state}`:w.label??'Logical wall'),radial:true,position:[pose.x,1+(visual?.calibration.verticalOffset??0),pose.z],disabled:busy||!connected,
       axes:visual?['X','Y','Z']:['X','Z'],
       nudge:(axis,direction)=>{
         if(axis==='Y'){updateVisual({verticalOffset:Math.max(-10,Math.min(20,(visual?.calibration.verticalOffset??0)+direction*.25))});return}
