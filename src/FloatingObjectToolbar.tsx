@@ -1,8 +1,8 @@
 import {useState,type ReactNode,type RefObject} from 'react'
-import {ArrowDownLeft, ArrowUpRight, Copy, DoorClosed, DoorOpen, Lock, Move, Palette, Pencil, RotateCw, Settings2, Trash2} from 'lucide-react'
+import {ArrowDownLeft, ArrowUpRight, Copy, DoorClosed, DoorOpen, Eye, Lock, Move, Palette, Pencil, RotateCw, Settings2, Trash2} from 'lucide-react'
 type Axis = 'X'|'Y'|'Z'
 export interface ObjectToolbarContext{title:string;position:[number,number,number];actions:{label:string;run:()=>void;disabled?:boolean}[];properties?:ReactNode;onDismiss:()=>void;radial?:boolean;axes?:Axis[];nudge?:(axis:Axis,direction:number)=>void;resize?:(direction:number)=>void;rename?:(label:string)=>void;disabled?:boolean}
-const icons:Record<string,ReactNode>={Move:<Move/>,Rotate:<RotateCw/>,Scale:<ArrowUpRight/>,Duplicate:<Copy/>,Delete:<Trash2/>,Remove:<Trash2/>,Properties:<Settings2/>,Rename:<Pencil/>,Open:<DoorOpen/>,Close:<DoorClosed/>,Lock:<Lock/>,'Unlock / close':<DoorClosed/>,'Change appearance':<Palette/>,Appearance:<Palette/>}
+const icons:Record<string,ReactNode>={Move:<Move/>,Rotate:<RotateCw/>,Scale:<ArrowUpRight/>,Duplicate:<Copy/>,Delete:<Trash2/>,Remove:<Trash2/>,Properties:<Settings2/>,Rename:<Pencil/>,Open:<DoorOpen/>,Close:<DoorClosed/>,Lock:<Lock/>,'Unlock / close':<DoorClosed/>,'Change appearance':<Palette/>,Appearance:<Palette/>,'Token-eye view':<Eye/>}
 export default function FloatingObjectToolbar({context,target}:{context:ObjectToolbarContext;target:RefObject<HTMLDivElement|null>}){
  const [panel,setPanel]=useState<Axis|'Scale'|'Rename'|null>(null)
  const dismiss=()=>{const canvas=target.current?.closest('.tabletop-shell')?.querySelector<HTMLElement>('.battlefield-wrap');context.onDismiss();canvas?.setAttribute('tabindex','-1');canvas?.focus({preventScroll:true})}
