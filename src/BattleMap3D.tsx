@@ -24,6 +24,7 @@ import FloorImage3D from './FloorImage3D'
 import { isModalOpen } from './modalState'
 import FloatingObjectToolbar,{type ObjectToolbarContext} from './FloatingObjectToolbar'
 import ToolbarProjection from './ToolbarProjection'
+import TokenEyeCamera, {type TokenEyeView} from './TokenEyeCamera'
 import {useEffect,useState} from 'react'
 import {TOUCH, Vector3} from 'three'
 import TacticalScene,{TacticalSurface,type TacticalInteraction} from './TacticalScene'
@@ -68,6 +69,7 @@ export interface BattleMap3DProps {
   turnOrder?:TurnOrder
   combatControlState?:EncounterState
   keyboardActive?:boolean
+  tokenEye?:TokenEyeView
   onPlaceSquare?:(destination:GridPosition,floorId?:string)=>void
   onSelectTransition?:(id:string)=>void
   onToggleEditorMode?:()=>void
@@ -157,7 +159,7 @@ function BattlefieldGrid({ width, height }: { width: number; height: number }) {
   </lineSegments>
 }
 
-function LevelScene({ onPlaceSquare, combatants, map, selectedId, activeId, onSelectToken, onMoveToken, canMove, dungeonMap, editor, assetScope, assetContext, tactical, tacticalDraft, tacticalSelected, tacticalInteraction, onSelectTactical, toolbar, toolbarRef, sceneTransitions,sceneFloorId,sceneFloorNames,onTransitionMarker,fog,fogOverlay,actor,lightingReducedMotion,levelView,lit=false }: Omit<BattleMap3DProps, 'round' | 'onToggleGrid' | 'onToggleLabels' | 'onReturnToTracker'> & { controlsRef: React.RefObject<OrbitControlsImpl | null>;tacticalDraft:TacticalObject|null;tacticalSelected:string|null;tacticalInteraction:TacticalInteraction;onSelectTactical:(id:string)=>void;toolbar?:ObjectToolbarContext;toolbarRef:React.RefObject<HTMLDivElement|null>;lit?:boolean }) {
+function LevelScene({ onPlaceSquare, combatants, map, selectedId, activeId, onSelectToken, onMoveToken, canMove, dungeonMap, editor, assetScope, assetContext, tactical, tacticalDraft, tacticalSelected, tacticalInteraction, onSelectTactical, toolbar, toolbarRef, sceneTransitions,sceneFloorId,sceneFloorNames,onTransitionMarker,fog,fogOverlay,actor,lightingReducedMotion,levelView,tokenEye,lit=false }: Omit<BattleMap3DProps, 'round' | 'onToggleGrid' | 'onToggleLabels' | 'onReturnToTracker'> & { controlsRef: React.RefObject<OrbitControlsImpl | null>;tacticalDraft:TacticalObject|null;tacticalSelected:string|null;tacticalInteraction:TacticalInteraction;onSelectTactical:(id:string)=>void;toolbar?:ObjectToolbarContext;toolbarRef:React.RefObject<HTMLDivElement|null>;lit?:boolean }) {
   const handleFloorClick = (event: ThreeEvent<MouseEvent>) => {
     if (tacticalInteraction.mode!=='navigate' || editor || canMove === false || event.delta > 3) return
     const destination = {
@@ -191,7 +193,7 @@ function LevelScene({ onPlaceSquare, combatants, map, selectedId, activeId, onSe
     {tacticalInteraction.mode!=='navigate'&&<TacticalSurface key={tacticalInteraction.mode} width={map.width} height={map.height} interaction={tacticalInteraction}/>}
     {combatants.map((combatant) => {
       const position = map.tokens[String(combatant.id)]
-      return !combatant.unplaced && position && <Token key={combatant.id} assetScope={assetScope} assetContext={assetContext} combatant={combatant} position={position} map={map} selected={combatant.id === selectedId} active={combatant.id === activeId} showLabel={map.showLabels} onSelect={() => {if(tacticalInteraction.mode==='navigate'&&(!editor||editor.tool==='select'))onSelectToken(combatant.id)}} />
+      return combatant.id!==tokenEye?.id && !combatant.unplaced && position && <Token key={combatant.id} assetScope={assetScope} assetContext={assetContext} combatant={combatant} position={position} map={map} selected={combatant.id === selectedId} active={combatant.id === activeId} showLabel={map.showLabels} onSelect={() => {if(tacticalInteraction.mode==='navigate'&&(!editor||editor.tool==='select'))onSelectToken(combatant.id)}} />
     })}
     {fog?.enabled&&sceneFloorId&&(actor?.role==='player'||fogOverlay&&editor?.tool!=='fog')&&<FogOfWar3D fog={fog} floorId={sceneFloorId} width={map.width} height={map.height} overlay={actor?.role!=='player'} reduced={lightingReducedMotion} context={`${assetScope}:${assetContext?.campaignId}:${assetContext?.encounterId}:${dungeonMap?.id}:${levelView?.activeId}`}/>}
     {toolbar&&<ToolbarProjection target={toolbarRef} position={toolbar.position}/>}
@@ -199,7 +201,7 @@ function LevelScene({ onPlaceSquare, combatants, map, selectedId, activeId, onSe
   </>
 }
 
-function BattlefieldScene(props:Parameters<typeof LevelScene>[0]){
+function BattlefieldScene(props:Parameters<typeof LevelScene>[0]&{lookArea:React.RefObject<HTMLDivElement|null>}){
  const {map,editor,controlsRef,tacticalInteraction}=props
  const invalidate=useThree(state=>state.invalidate),previousElevation=useRef(0)
  const elevation=props.dungeonMap?dungeonLevels(props.dungeonMap).find(l=>l.id===props.levelView?.activeId)?.elevationFeet??0:0
@@ -224,7 +226,8 @@ function BattlefieldScene(props:Parameters<typeof LevelScene>[0]){
     <LevelScene {...props} fog={props.dungeonMap?.fogOfWar} lit={configured} onPlaceSquare={active?props.onPlaceSquare:undefined} sceneTransitions={props.dungeonMap?.transitions} sceneFloorNames={Object.fromEntries(levels.map(l=>[l.id,l.name]))} sceneFloorId={level.id} onTransitionMarker={active?props.onTransitionMarker:undefined} dungeonMap={levelDocument(level)} map={{...map,width:level.width,height:level.height}} editor={active?editor:undefined} canMove={active?props.canMove:false} combatants={props.combatants.filter(c=>(c.floorId??primaryLevelId(props.dungeonMap))===level.id)} onSelectToken={active?props.onSelectToken:()=>{}} tactical={active?props.tactical?.filter(r=>(r.floorId??primaryLevelId(props.dungeonMap))===level.id):[]} tacticalDraft={active?props.tacticalDraft:null} tacticalInteraction={active?props.tacticalInteraction:{...props.tacticalInteraction,mode:'navigate'}} toolbar={toolbar}/>
    </group>
   })}
-    <OrbitControls ref={controlsRef} makeDefault enableDamping dampingFactor={0.08} minDistance={7} maxDistance={Math.max(35, Math.max(map.width, map.height) * 2,(Math.max(0,...levels.map(l=>l.elevationFeet))-Math.min(0,...levels.map(l=>l.elevationFeet)))/5*2+30)} maxPolarAngle={Math.PI / 2.08} target={[0, 0, 0]} touches={{ONE:editor||tacticalInteraction.mode!=='navigate'?undefined:TOUCH.ROTATE,TWO:TOUCH.DOLLY_PAN}} mouseButtons={{ LEFT: editor||tacticalInteraction.mode!=='navigate' ? undefined : 0, MIDDLE: editor||tacticalInteraction.mode!=='navigate' ? 0 : 2, RIGHT: 2 }} />
+    <OrbitControls ref={controlsRef} makeDefault enabled={!props.tokenEye} enableDamping dampingFactor={0.08} minDistance={7} maxDistance={Math.max(35, Math.max(map.width, map.height) * 2,(Math.max(0,...levels.map(l=>l.elevationFeet))-Math.min(0,...levels.map(l=>l.elevationFeet)))/5*2+30)} maxPolarAngle={Math.PI / 2.08} target={[0, 0, 0]} touches={{ONE:editor||tacticalInteraction.mode!=='navigate'?undefined:TOUCH.ROTATE,TWO:TOUCH.DOLLY_PAN}} mouseButtons={{ LEFT: editor||tacticalInteraction.mode!=='navigate' ? undefined : 0, MIDDLE: editor||tacticalInteraction.mode!=='navigate' ? 0 : 2, RIGHT: 2 }} />
+    {props.tokenEye&&<TokenEyeCamera position={props.tokenEye.position} controlsRef={controlsRef} lookArea={props.lookArea}/>}
  </>
 }
 
@@ -240,6 +243,31 @@ export default function BattleMap3D(input: BattleMap3DProps) {
   const activeCombatants=input.combatants.filter(c=>(!input.dungeonMap||(c.floorId??primaryLevelId(input.dungeonMap))===activeId)&&(input.actor?.role!=='player'||Boolean(input.map.tokens[String(c.id)])))
   const activeVisible=!view.hiddenIds.includes(activeId)
   const props={...input,lightingQuality:quality,lightingFlicker:flicker&&!reducedMotion,lightingReducedMotion:reducedMotion,levelView:view,canMove:activeVisible?input.canMove:false,editor:activeVisible?input.editor:undefined,combatants:input.actor?.role==='player'?input.combatants.filter(c=>Boolean(input.map.tokens[String(c.id)])):input.combatants}
+  const eyeScope=JSON.stringify([input.actor?.id,input.assetContext?.campaignId,input.assetContext?.encounterId,input.dungeonMap?.id,activeId])
+  const [eyeSelection,setEyeSelection]=useState<{id:string|number;scope:string}|null>(null)
+  const lookArea=useRef<HTMLDivElement>(null)
+  const canFollow=(combatant:Combatant)=>activeVisible&&!props.levelsHidden&&!props.fogPreview&&props.keyboardActive!==false&&
+    !combatant.unplaced&&Boolean(props.map.tokens[String(combatant.id)])&&
+    (props.actor?.role!=='player'||combatant.side==='hero'&&Boolean(props.playerId&&combatant.ownerId===props.playerId))
+  const eyeTarget=eyeSelection?.scope===eyeScope?activeCombatants.find(combatant=>combatant.id===eyeSelection.id&&canFollow(combatant)):undefined
+  if(eyeSelection&&!eyeTarget)setEyeSelection(null)
+  const eyePosition=eyeTarget?props.map.tokens[String(eyeTarget.id)]:undefined
+  const tokenEye:TokenEyeView|undefined=eyeTarget&&eyePosition?{
+    id:eyeTarget.id,
+    position:[eyePosition.x-props.map.width/2+.5,elevationToWorld((activeLevel?.elevationFeet??0)+5),eyePosition.z-props.map.height/2+.5],
+  }:undefined
+  const lookingThroughToken=Boolean(tokenEye)
+  useEffect(()=>{
+    if(!lookingThroughToken)return
+    const exit=(event:KeyboardEvent)=>{
+      if(event.key!=='Escape'||isModalOpen())return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      setEyeSelection(null)
+    }
+    window.addEventListener('keydown',exit,true)
+    return()=>window.removeEventListener('keydown',exit,true)
+  },[lookingThroughToken])
   const onTransitionMarker=(id:string)=>{if(input.editor&&input.onSelectTransition&&(input.editor.tool==='select'||input.editor.tool==='transition'))input.onSelectTransition(id);else if(input.actor?.role!=='player'){const t=input.dungeonMap?.transitions?.find(t=>t.id===id);if(t&&(t.source.floorId===activeId||t.directionality==='two-way'&&t.destination.floorId===activeId))setTravelId(id)}}
   const levelSend=input.onCommand?async(command:GameCommand)=>input.onCommand!((command.type==='tactical.create'||command.type==='tactical.update'||command.type==='map.floorImage.set')?(command.type==='map.floorImage.set'?{...command,levelId:activeId}:{...command,floorId:activeId}) as GameCommand:command):undefined
 
@@ -248,7 +276,12 @@ export default function BattleMap3D(input: BattleMap3DProps) {
   const activateTactic=(run:()=>void)=>{run();setTacticsOpen(true);openInspector()}
   const inspectorOpen=props.editing?(props.inspectorOpen??true):mapInspector
   const openInspector=(open=true)=>{if(props.editing)props.onInspectorOpen?.(open);else setMapInspector(open);if(!open)requestAnimationFrame(()=>shellRef.current?.querySelector<HTMLButtonElement>('.inspector-dock-toggle')?.focus())}
-  const tools=useTacticalTools({container:shellRef,active:input.keyboardActive!==false,records:props.tactical?.filter(r=>(r.floorId??primaryLevelId(props.dungeonMap))===activeId)??[],actor:props.actor??{id:'local',role:'dm'},send:levelSend,connected:props.connected??true,width:activeLevel?.width??props.map.width,height:activeLevel?.height??props.map.height,feet:props.map.gridSizeFeet,editorTool:`${props.assetContext?.encounterId??'local'}:${props.editor?.tool??'encounter'}:${props.editor?.activation??0}:${activeId}`})
+  const tools=useTacticalTools({container:shellRef,active:input.keyboardActive!==false&&!lookingThroughToken,records:props.tactical?.filter(r=>(r.floorId??primaryLevelId(props.dungeonMap))===activeId)??[],actor:props.actor??{id:'local',role:'dm'},send:levelSend,connected:props.connected??true,width:activeLevel?.width??props.map.width,height:activeLevel?.height??props.map.height,feet:props.map.gridSizeFeet,editorTool:`${props.assetContext?.encounterId??'local'}:${props.editor?.tool??'encounter'}:${props.editor?.activation??0}:${activeId}`})
+  const follow=(combatant:Combatant)=>{
+    if(!canFollow(combatant))return
+    tools.cancel()
+    setEyeSelection({id:combatant.id,scope:eyeScope})
+  }
   const toolbarRef=useRef<HTMLDivElement>(null),[dismissed,setDismissed]=useState<string|number|null>(null),[mapError,setMapError]=useState('')
   useEffect(()=>{const cancel=(e:KeyboardEvent)=>{if(shellRef.current?.getClientRects().length&&props.keyboardActive!==false&&!isModalOpen()&&e.key==='Escape')setDismissed(props.selectedId)};window.addEventListener('keydown',cancel);return()=>window.removeEventListener('keydown',cancel)},[props.selectedId,props.keyboardActive])
   let toolbar:ObjectToolbarContext|undefined
@@ -293,6 +326,7 @@ export default function BattleMap3D(input: BattleMap3DProps) {
         actions:[
           ...(canMove?[{label:'Move token',run:()=>{props.onSelectToken(combatant.id);setDismissed(combatant.id)}}]:[]),
           {label:'Properties',run:()=>openInspector()},
+          ...(canFollow(combatant)?[{label:'Token-eye view',run:()=>follow(combatant)}]:[]),
           ...(miniature?[{label:'Rotate',run:()=>updateMiniature({rotation:(miniature.rotation+45)%360})}]:[]),
           ...(dm&&props.onAppearance?[{label:'Appearance',run:props.onAppearance,disabled:!connected}]:[]),
           ...(dm&&props.onDuplicateCombatant?[{label:'Duplicate',run:props.onDuplicateCombatant,disabled:!connected}]:[]),
@@ -307,7 +341,7 @@ export default function BattleMap3D(input: BattleMap3DProps) {
   useEffect(() => {
     const forward = new Vector3(), right = new Vector3(), up=new Vector3(0,1,0), offset=new Vector3()
     const moveCamera = (event: KeyboardEvent) => {
-      if (keyboardActive === false || !shellRef.current?.getClientRects().length || event.defaultPrevented ||
+      if (lookingThroughToken || keyboardActive === false || !shellRef.current?.getClientRects().length || event.defaultPrevented ||
           event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.isComposing || isModalOpen() ||
           event.target instanceof HTMLElement && (event.target.isContentEditable ||
             event.target.closest('input,textarea,select,[role=menu],[role=dialog]'))) return
@@ -333,7 +367,7 @@ export default function BattleMap3D(input: BattleMap3DProps) {
     }
     window.addEventListener('keydown', moveCamera)
     return () => window.removeEventListener('keydown', moveCamera)
-  }, [keyboardActive])
+  }, [keyboardActive,lookingThroughToken])
   const [rosterExpanded,setRosterExpanded]=useWorkspacePreference('map.rosterExpanded',false)
   const resetCamera = () => {const c=controlsRef.current;if(c){c.reset();const dy=elevationToWorld(activeLevel?.elevationFeet??0)-c.target.y;c.target.y+=dy;c.object.position.y+=dy;c.update()}}
   const showGrid=(activeLevel&&surfaceMode(activeLevel)==='image'?activeLevel.floorImage?.showGrid:undefined)??props.map.showGrid
@@ -355,7 +389,7 @@ export default function BattleMap3D(input: BattleMap3DProps) {
       {!props.combatants.length && <p className="map-empty">Add combatants in the tracker to place tokens.</p>}
     </aside>
     <div className="battlefield-wrap" data-ui-zone="C2">
-      {toolbar&&<FloatingObjectToolbar context={toolbar} target={toolbarRef}/>}
+      {toolbar&&!tokenEye&&<FloatingObjectToolbar context={toolbar} target={toolbarRef}/>}
       <CanvasDock slot={1} label="Level and view selection">
        <Button className="narrow-roster-toggle" aria-label={rosterExpanded?'Collapse roster':'Expand roster'} aria-expanded={rosterExpanded} onClick={()=>setRosterExpanded(!rosterExpanded)}>☷</Button>
       {levels.length>0&&<>
@@ -372,7 +406,7 @@ export default function BattleMap3D(input: BattleMap3DProps) {
       </details>:null}
 
       </CanvasDock>
-      <CanvasDock slot={2} label="Active tool hint" className="battlefield-help">{props.fogPreview&&<><strong>Player Preview · Read only</strong><Button onClick={props.onExitFogPreview}>Exit Player Preview</Button></>}{props.placementHint??props.toolHint??(tools.mode!=='navigate'?'Tactical tool · Left: target · Middle: rotate · Escape: cancel':props.editor?`${props.editor.tool} · Left: edit · Middle: rotate · Right: pan · Esc: cancel`:props.canMove===false?'Select a token to inspect · camera remains available':'Select a token, then click a square to move')}</CanvasDock>
+      <CanvasDock slot={2} label="Active tool hint" className="battlefield-help">{eyeTarget ? <span>{eyeTarget.name} · Drag to look around · Escape to exit</span> : <>{props.fogPreview&&<><strong>Player Preview · Read only</strong><Button onClick={props.onExitFogPreview}>Exit Player Preview</Button></>}{props.placementHint??props.toolHint??(tools.mode!=='navigate'?'Tactical tool · Left: target · Middle: rotate · Escape: cancel':props.editor?`${props.editor.tool} · Left: edit · Middle: rotate · Right: pan · Esc: cancel`:props.canMove===false?'Select a token to inspect · camera remains available':'Select a token, then click a square to move')}</>}</CanvasDock>
       <CanvasDock slot={3} label="History and map view controls">
        {props.historyControls}
        <Menu label="Map view" triggerContent={<span aria-hidden="true">⛶ ▾</span>} items={[
@@ -389,12 +423,13 @@ export default function BattleMap3D(input: BattleMap3DProps) {
        {props.canvasTools?<>{props.canvasTools}<Menu side="right" label="Tactical tools" triggerContent={<>↔<span>Tactics ▸</span></>} items={[{id:'ruler',label:'Ruler',onSelect:()=>activateTactic(tools.measure)},...tools.presets.map(p=>({id:p.label,label:p.label,onSelect:()=>activateTactic(p.run)}))]}/></>:<><Button aria-label="Select / navigate" aria-pressed={tools.mode==='navigate'} onClick={tools.cancel}>⌖<span>Select</span></Button><Button aria-label="Ruler" aria-pressed={tools.mode==='measure'} onClick={()=>{activateTactic(tools.measure)}}>↔<span>Ruler</span></Button><Menu side="right" label="Template tools" triggerContent={<>◯<span>Template ▸</span></>} items={tools.presets.map(p=>({id:p.label,label:p.label,onSelect:()=>{activateTactic(p.run)}}))}/><Button aria-label="Tactical settings" onClick={()=>{setTacticsOpen(true);openInspector()}}>⚙<span>Settings</span></Button></>}
       </CanvasDock>
       <Canvas events={state=>({...events(state),filter:items=>items.filter(item=>{let object:typeof item.object|null=item.object;while(object){if(object.userData.levelInteractive===false)return false;object=object.parent}return true})})} frameloop="demand" shadows camera={{ position: [12, 14, 12], fov: 42, near: 0.1, far: 2000 }}>
-        <Suspense fallback={null}><BattlefieldScene {...props} onTransitionMarker={props.actor?.role==='player'?undefined:onTransitionMarker} onSelectToken={selectToken} tacticalDraft={tools.draft} tacticalSelected={tools.selectedId} tacticalInteraction={tools.interaction} onSelectTactical={tools.select} toolbar={toolbar} toolbarRef={toolbarRef} controlsRef={controlsRef} /></Suspense>
+        <Suspense fallback={null}><BattlefieldScene {...props} onTransitionMarker={props.actor?.role==='player'?undefined:onTransitionMarker} onSelectToken={selectToken} tacticalDraft={tools.draft} tacticalSelected={tools.selectedId} tacticalInteraction={tools.interaction} onSelectTactical={tools.select} toolbar={tokenEye?undefined:toolbar} toolbarRef={toolbarRef} controlsRef={controlsRef} tokenEye={tokenEye} lookArea={lookArea}/></Suspense>
       </Canvas>
-      <CanvasDock slot={5} label="Camera controls" className="camera-toolbar">      <button aria-label="Reset camera" title="Reset camera" onClick={resetCamera}><RotateCcw size={16} /> Reset camera</button>
+      {tokenEye&&<div ref={lookArea} className="token-eye-look-area" data-testid="token-eye-look-area" aria-hidden="true"/>}
+      <CanvasDock slot={5} label="Camera controls" className="camera-toolbar">{tokenEye ? <Button className="token-eye-exit" onClick={()=>setEyeSelection(null)} title="Return to overhead map"><EyeOff size={16}/> Exit token-eye view</Button> : <>{selectedCombatant&&canFollow(selectedCombatant)&&<Button aria-label="Look through selected token" title="Token-eye view" onClick={()=>follow(selectedCombatant)}><Eye size={16}/></Button>}<button aria-label="Reset camera" title="Reset camera" onClick={resetCamera}><RotateCcw size={16} /> Reset camera</button>
       {props.showSharedControls !== false && <><button aria-label={showGrid?"Hide grid":"Show grid"} title="Toggle grid" disabled={props.connected === false} onClick={toggleGrid}>{showGrid ? <EyeOff size={16} /> : <Eye size={16} />} {showGrid ? 'Hide grid' : 'Show grid'}</button>
       <button aria-label={props.map.showLabels?"Hide labels":"Show labels"} title="Toggle labels" disabled={props.connected === false} onClick={props.onToggleLabels}>{props.map.showLabels ? <EyeOff size={16} /> : <Eye size={16} />} {props.map.showLabels ? 'Hide labels' : 'Show labels'}</button></>}
-<button aria-label="Top-down" title="Top-down" onClick={()=>{const c=controlsRef.current;if(c){c.object.position.set(c.target.x,1.5*Math.max(props.map.width,props.map.height),c.target.z+.001);c.update()}}}>Top-down</button><button aria-label="Zoom out" onClick={()=>{const c=controlsRef.current;if(c){c.object.position.sub(c.target).multiplyScalar(1.2).add(c.target);c.update()}}}>−</button><button aria-label="Zoom in" onClick={()=>{const c=controlsRef.current;if(c){c.object.position.sub(c.target).multiplyScalar(.8).add(c.target);c.update()}}}>+</button><Menu label="Rendering quality" triggerContent="◐" items={[...(['low','medium','high'] as const).map(q=>({id:q,label:`${q[0].toUpperCase()+q.slice(1)} quality${quality===q?' (selected)':''}`,onSelect:()=>setQuality(q)})),{id:'flicker',label:flicker?'Disable all flicker':'Enable flicker',onSelect:()=>setFlicker(!flicker)}]}/></CanvasDock>
+<button aria-label="Top-down" title="Top-down" onClick={()=>{const c=controlsRef.current;if(c){c.object.position.set(c.target.x,1.5*Math.max(props.map.width,props.map.height),c.target.z+.001);c.update()}}}>Top-down</button><button aria-label="Zoom out" onClick={()=>{const c=controlsRef.current;if(c){c.object.position.sub(c.target).multiplyScalar(1.2).add(c.target);c.update()}}}>−</button><button aria-label="Zoom in" onClick={()=>{const c=controlsRef.current;if(c){c.object.position.sub(c.target).multiplyScalar(.8).add(c.target);c.update()}}}>+</button><Menu label="Rendering quality" triggerContent="◐" items={[...(['low','medium','high'] as const).map(q=>({id:q,label:`${q[0].toUpperCase()+q.slice(1)} quality${quality===q?' (selected)':''}`,onSelect:()=>setQuality(q)})),{id:'flicker',label:flicker?'Disable all flicker':'Enable flicker',onSelect:()=>setFlicker(!flicker)}]}/></>}</CanvasDock>
       <CanvasDock slot={6} label="Map scale" className="map-scale-readout"><details><summary>1 sq = {props.map.gridSizeFeet} ft · {activeLevel?.width??props.map.width} × {activeLevel?.height??props.map.height} squares · Scale ▾</summary>      {props.actor?.role!=='player'&&props.onCommand&&<form className="grid-scale-control" onSubmit={e=>{e.preventDefault();const gridSizeFeet=Number(new FormData(e.currentTarget).get('feet'));setMapError('');void props.onCommand?.({type:'map.settings',showGrid:props.map.showGrid,showLabels:props.map.showLabels,gridSizeFeet}).catch(error=>setMapError(error.message))}}><label>Feet per square<input aria-label="Feet per square" name="feet" type="number" min={1} max={100} key={props.map.gridSizeFeet} defaultValue={props.map.gridSizeFeet} required disabled={props.connected===false}/></label><button disabled={props.connected===false}>Apply scale</button>{mapError&&<p role="alert">{mapError}</p>}</form>}
 </details></CanvasDock>
     </div>
