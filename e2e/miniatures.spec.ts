@@ -80,10 +80,15 @@ test('DM assigns shared miniatures live; two players retain movement, fallback a
     await expect(players[0].locator('[data-miniature-state=ready]')).toHaveCount(2);expect(modelRequests).toBe(1)
     // A hit on the GLB selects the existing combatant, rather than moving it.
     await players[0].locator('.map-initiative-list button').filter({hasText:'Hero 2'}).click()
+    const otherHero=players[0].getByRole('toolbar',{name:'Hero 2 controls',exact:true})
+    await expect(otherHero).toHaveClass(/grimoire-wheel/)
+    await expect(otherHero.getByRole('button',{name:'Nudge X',exact:true})).toHaveCount(0)
+    await expect(otherHero.getByRole('button',{name:'Delete',exact:true})).toHaveCount(0)
     // Dismiss the contextual surface before testing an adjacent mesh hit.
     await players[0].getByRole('button',{name:'Dismiss object controls',exact:true}).click()
     await clickBattlefield(players[0],{x:-1.5,y:.62,z:-.25})
     await expect(players[0].locator('.map-initiative-list button').filter({hasText:'Hero 1'})).toHaveAttribute('aria-pressed','true')
+    await expect(players[0].getByRole('toolbar',{name:'Hero 1 controls',exact:true}).getByRole('button',{name:'Nudge X',exact:true})).toBeEnabled()
     await expect(players[1].getByText('Model unavailable',{exact:true})).toHaveCount(2)
     await players[1].locator('.map-initiative-list button').filter({hasText:'Hero 2'}).click();await floorClick(players[1],10,14)
     await expect.poll(async()=>(await api(page,path+'/snapshot')).state.battleMap.tokens['2']).toEqual({x:10,z:14})

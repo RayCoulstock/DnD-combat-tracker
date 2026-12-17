@@ -80,6 +80,8 @@ export interface BattleMap3DProps {
   levelsHidden?:boolean
   levelView?:LevelView
   combatantActions?:React.ReactNode
+  onDuplicateCombatant?:()=>void
+  onRemoveCombatant?:()=>void
   canvasTools?:React.ReactNode
   editorInspector?:React.ReactNode
   editorSelection?:boolean
@@ -261,22 +263,66 @@ export default function BattleMap3D(input: BattleMap3DProps) {
   }else if(tools.mode==='navigate'&&props.editor?.toolbar)toolbar=props.editor.toolbar
   else if(tools.mode==='navigate'&&!props.editor&&props.selectedId!==dismissed){
     const combatant=activeVisible?activeCombatants.find(c=>c.id===props.selectedId):undefined,position=combatant?props.map.tokens[String(combatant.id)]:undefined
-    if(combatant&&position)toolbar={title:combatant.name,position:[position.x-(activeLevel?.width??props.map.width)/2+.5,1.3,position.z-(activeLevel?.height??props.map.height)/2+.5],onDismiss:()=>setDismissed(combatant.id),actions:[{label:'Select',run:()=>props.onSelectToken(combatant.id)},{label:'Move token',disabled:props.canMove===false,run:()=>props.onSelectToken(combatant.id)},{label:'Properties',run:()=>openInspector()},...(props.actor?.role!=='player'&&props.onAppearance?[{label:'Appearance',run:props.onAppearance}]:[])],properties:<p>{!props.playerId||combatant.ownerId===props.playerId||combatant.hpShown?`${combatant.hp}/${combatant.maxHp} HP · `:''}Initiative {combatant.initiative}. Select, then click a square to move if permitted.</p>}
+    if(combatant&&position&&!combatant.unplaced){
+      const dm=props.actor?.role!=='player', connected=props.connected!==false
+      const canMove=connected&&props.canMove!==false&&(dm||Boolean(props.playerId&&combatant.ownerId===props.playerId))
+      const fullCombatant=dm?props.combatControlState?.combatants.find(item=>item.id===combatant.id):undefined
+      const width=activeLevel?.width??props.map.width, height=activeLevel?.height??props.map.height
+      const command=(input:GameCommand)=>void props.onCommand?.(input).catch(error=>setMapError(error.message))
+      const miniature=dm&&connected&&props.onCommand&&combatant.miniature?.assetId?combatant.miniature:undefined
+      const updateMiniature=(change:Partial<MiniatureAppearance>)=>{
+        if(miniature)command({type:'combatant.miniature.update',combatantId:combatant.id,miniature:{...miniature,...change}})
+      }
+      toolbar={
+        title:combatant.name, position:[position.x-width/2+.5,1.3,position.z-height/2+.5], radial:true,
+        onDismiss:()=>setDismissed(combatant.id),
+        axes:[...(canMove?['X','Z'] as const:[]),...(miniature?['Y'] as const:[])],
+        nudge:canMove||miniature?(axis,direction)=>{
+          if(axis==='Y'&&miniature){
+            updateMiniature({verticalOffset:Math.max(-10000,Math.min(10000,miniature.verticalOffset+direction*.25))})
+            return
+          }
+          if(!canMove)return
+          const next={...position}
+          if(axis==='X')next.x=Math.max(0,Math.min(width-1,position.x+direction))
+          if(axis==='Z')next.z=Math.max(0,Math.min(height-1,position.z+direction))
+          if(next.x!==position.x||next.z!==position.z)props.onMoveToken(combatant.id,next)
+        }:undefined,
+        resize:miniature?direction=>updateMiniature({scale:Math.max(.0001,Math.min(10000,miniature.scale*(direction>0?1.1:1/1.1)))}):undefined,
+        rename:connected&&fullCombatant&&props.onCommand?label=>command({type:'combatant.edit',combatantId:combatant.id,combatant:{...fullCombatant,name:label}}):undefined,
+        actions:[
+          ...(canMove?[{label:'Move token',run:()=>{props.onSelectToken(combatant.id);setDismissed(combatant.id)}}]:[]),
+          {label:'Properties',run:()=>openInspector()},
+          ...(miniature?[{label:'Rotate',run:()=>updateMiniature({rotation:(miniature.rotation+45)%360})}]:[]),
+          ...(dm&&props.onAppearance?[{label:'Appearance',run:props.onAppearance,disabled:!connected}]:[]),
+          ...(dm&&props.onDuplicateCombatant?[{label:'Duplicate',run:props.onDuplicateCombatant,disabled:!connected}]:[]),
+          ...(dm&&props.onRemoveCombatant?[{label:'Delete',run:props.onRemoveCombatant,disabled:!connected}]:[]),
+        ],
+      }
+    }
   }
   const selectToken=(id:string|number)=>{setDismissed(null);tools.cancel();props.onSelectToken(id);openInspector()}
   const controlsRef = useRef<OrbitControlsImpl>(null)
   const keyboardActive = props.keyboardActive
   useEffect(() => {
-    const forward = new Vector3(), right = new Vector3()
-    const pan = (event: KeyboardEvent) => {
+    const forward = new Vector3(), right = new Vector3(), up=new Vector3(0,1,0), offset=new Vector3()
+    const moveCamera = (event: KeyboardEvent) => {
       if (keyboardActive === false || !shellRef.current?.getClientRects().length || event.defaultPrevented ||
           event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || event.isComposing || isModalOpen() ||
           event.target instanceof HTMLElement && (event.target.isContentEditable ||
             event.target.closest('input,textarea,select,[role=menu],[role=dialog]'))) return
       const key = event.key.toLowerCase()
       const controls = controlsRef.current
-      if (!controls || !['w', 'a', 's', 'd'].includes(key)) return
+      if (!controls || !['w', 'a', 's', 'd', 'q', 'e', 'z', 'c'].includes(key)) return
       event.preventDefault()
+      if(key==='q'||key==='e'||key==='z'||key==='c'){
+        offset.copy(controls.object.position).sub(controls.target)
+        if(key==='q'||key==='e')offset.applyAxisAngle(up,key==='q'?Math.PI/24:-Math.PI/24)
+        else offset.multiplyScalar(key==='z'?1.2:.8)
+        controls.object.position.copy(controls.target).add(offset)
+        controls.update()
+        return
+      }
       right.setFromMatrixColumn(controls.object.matrixWorld, 0).setY(0).normalize()
       forward.set(right.z, 0, -right.x)
       const step = Math.max(.25, controls.object.position.distanceTo(controls.target) * .025)
@@ -285,8 +331,8 @@ export default function BattleMap3D(input: BattleMap3DProps) {
       controls.object.position.add(delta)
       controls.update()
     }
-    window.addEventListener('keydown', pan)
-    return () => window.removeEventListener('keydown', pan)
+    window.addEventListener('keydown', moveCamera)
+    return () => window.removeEventListener('keydown', moveCamera)
   }, [keyboardActive])
   const [rosterExpanded,setRosterExpanded]=useWorkspacePreference('map.rosterExpanded',false)
   const resetCamera = () => {const c=controlsRef.current;if(c){c.reset();const dy=elevationToWorld(activeLevel?.elevationFeet??0)-c.target.y;c.target.y+=dy;c.object.position.y+=dy;c.update()}}
