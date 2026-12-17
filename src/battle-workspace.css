@@ -102,6 +102,16 @@
 .tabletop-shell .battlefield-wrap>div:has(canvas){isolation:isolate;z-index:0}
 /* D4 occupies the documented left-centre slot; short stages scroll its tools. */
 .tabletop-shell .ledger-canvas-dock.dock-4{top:50%;bottom:auto;transform:translateY(-50%)}
+
+.battlefield-wrap > .token-eye-look-area {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  cursor: grab;
+  touch-action: none;
+}
+.battlefield-wrap > .token-eye-look-area:active { cursor: grabbing; }
+.tabletop-shell .dock-5 .token-eye-exit { font-size: 11px; }
 @media(min-width:1100px){.tabletop-shell .dock-5.camera-toolbar button{font-size:11px}}
 /* Explicit workspace tracks outrank the retained Phase 2 player/editor rules,
    independent of CSS bundling or development injection order. */

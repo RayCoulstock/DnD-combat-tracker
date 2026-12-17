@@ -1,6 +1,6 @@
 import {test,expect} from '@playwright/test'
 import {sessionAction} from './shell-helpers'
-import {battlefieldView} from './workspace-helpers'
+import {battlefieldView,projectBattlefield} from './workspace-helpers'
 
 test('battle camera shortcuts orbit and zoom, and combatants have a selection wheel',async({page})=>{
   await page.goto('/')
@@ -41,6 +41,27 @@ test('battle camera shortcuts orbit and zoom, and combatants have a selection wh
   await wheel.getByLabel('Name',{exact:true}).fill('Captain Scout')
   await wheel.getByRole('button',{name:'Save name',exact:true}).click()
   await expect(page.getByRole('toolbar',{name:'Captain Scout controls',exact:true})).toBeVisible()
+
+  const overhead=await battlefieldView(page)
+  await page.getByRole('button',{name:'Token-eye view',exact:true}).click()
+  await expect(page.getByRole('status',{name:'Active tool hint'})).toContainText('Captain Scout · Drag to look around')
+  await expect.poll(async()=>(await battlefieldView(page)).position).toEqual([-.5,1,-1.5])
+  const marker={x:3,y:1,z:1}
+  const beforeLook=await projectBattlefield(page,marker)
+  const area=await page.getByTestId('token-eye-look-area').boundingBox()
+  expect(area).not.toBeNull()
+  const x=area!.x+area!.width/2,y=area!.y+area!.height/2
+  await page.mouse.move(x,y)
+  await page.mouse.down()
+  await page.mouse.move(x+100,y+40,{steps:5})
+  await page.mouse.up()
+  await expect.poll(()=>projectBattlefield(page,marker)).not.toEqual(beforeLook)
+  expect((await battlefieldView(page)).position).toEqual([-.5,1,-1.5])
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('token-eye-look-area')).toHaveCount(0)
+  await expect.poll(async()=>(await battlefieldView(page)).position.map((value:number)=>Math.round(value*1000))).toEqual(
+    overhead.position.map((value:number)=>Math.round(value*1000)),
+  )
 
   const download=page.waitForEvent('download')
   await sessionAction(page,'Export encounter')
