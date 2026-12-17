@@ -2,12 +2,12 @@ import {useState,type ReactNode,type RefObject} from 'react'
 import {ArrowDownLeft, ArrowUpRight, Copy, DoorClosed, DoorOpen, Lock, Move, Palette, Pencil, RotateCw, Settings2, Trash2} from 'lucide-react'
 type Axis = 'X'|'Y'|'Z'
 export interface ObjectToolbarContext{title:string;position:[number,number,number];actions:{label:string;run:()=>void;disabled?:boolean}[];properties?:ReactNode;onDismiss:()=>void;radial?:boolean;axes?:Axis[];nudge?:(axis:Axis,direction:number)=>void;resize?:(direction:number)=>void;rename?:(label:string)=>void;disabled?:boolean}
-const icons:Record<string,ReactNode>={Move:<Move/>,Rotate:<RotateCw/>,Scale:<ArrowUpRight/>,Duplicate:<Copy/>,Delete:<Trash2/>,Remove:<Trash2/>,Properties:<Settings2/>,Rename:<Pencil/>,Open:<DoorOpen/>,Close:<DoorClosed/>,Lock:<Lock/>,'Unlock / close':<DoorClosed/>,'Change appearance':<Palette/>}
+const icons:Record<string,ReactNode>={Move:<Move/>,Rotate:<RotateCw/>,Scale:<ArrowUpRight/>,Duplicate:<Copy/>,Delete:<Trash2/>,Remove:<Trash2/>,Properties:<Settings2/>,Rename:<Pencil/>,Open:<DoorOpen/>,Close:<DoorClosed/>,Lock:<Lock/>,'Unlock / close':<DoorClosed/>,'Change appearance':<Palette/>,Appearance:<Palette/>}
 export default function FloatingObjectToolbar({context,target}:{context:ObjectToolbarContext;target:RefObject<HTMLDivElement|null>}){
  const [panel,setPanel]=useState<Axis|'Scale'|'Rename'|null>(null)
  const dismiss=()=>{const canvas=target.current?.closest('.tabletop-shell')?.querySelector<HTMLElement>('.battlefield-wrap');context.onDismiss();canvas?.setAttribute('tabindex','-1');canvas?.focus({preventScroll:true})}
  if(context.radial){
-  const move=context.actions.find(action=>action.label==='Move')
+  const move=context.actions.find(action=>action.label==='Move'||action.label==='Move token')
   const entries=[
    ...(context.rename?[{label:'Rename',run:()=>setPanel('Rename')}]:[]),
    ...context.actions.filter(action=>action!==move&&!(action.label==='Scale'&&context.resize)),
@@ -21,7 +21,7 @@ export default function FloatingObjectToolbar({context,target}:{context:ObjectTo
         return <button key={action.label} type="button" data-axis={action.label.length===1?action.label:undefined} disabled={context.disabled||('disabled' in action&&action.disabled)} style={{left:`${50+38*Math.cos(angle)}%`,top:`${50+38*Math.sin(angle)}%`}} aria-label={action.label.length===1?`Nudge ${action.label}`:action.label} title={action.label.length===1?`Nudge ${action.label}`:action.label} onClick={action.run}>{icons[action.label]??action.label}</button>
       })}
     </div>
-    {move&&<button className="grimoire-wheel-centre" type="button" aria-label="Move" title="Move on map" disabled={move.disabled} onClick={move.run}><Move/></button>}
+    {move&&<button className="grimoire-wheel-centre" type="button" aria-label={move.label} title="Move on map" disabled={move.disabled} onClick={move.run}><Move/></button>}
     <div className="grimoire-wheel-caption"><strong>{context.title}</strong><button type="button" aria-label="Dismiss object controls" onClick={dismiss}>×</button></div>
     {panel&&<div className="grimoire-wheel-panel">
       {panel==='Rename'?<form onSubmit={event=>{event.preventDefault();const label=String(new FormData(event.currentTarget).get('label')??'').trim();if(label){context.rename?.(label);setPanel(null)}}}>

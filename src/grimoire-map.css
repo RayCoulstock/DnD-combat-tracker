@@ -161,6 +161,10 @@ body:has(.dungeon-builder[data-editing=true]:not([hidden] *)) .ledger-appbar .le
 }
 
 .floating-object-toolbar.grimoire-wheel {
+  --grimoire-ink: #17142b;
+  --grimoire-gold: #a08a59;
+  --grimoire-text: #f1ebff;
+  --grimoire-accent: #a1e7fa;
   width: clamp(150px, 19vw, 232px);
   aspect-ratio: 1;
   padding: 0;
