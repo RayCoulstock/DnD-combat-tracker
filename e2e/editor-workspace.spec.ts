@@ -14,3 +14,32 @@ test('bounded editor preserves canvas, accessible tools, inspector and camera co
  const box=(await workspace.boundingBox())!;expect(box.y+box.height).toBeLessThanOrEqual(1000);expect(await page.evaluate(()=>document.documentElement.scrollHeight<=innerHeight+1)).toBe(true);expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
  await page.screenshot({path:'/tmp/editor-workspace.png',fullPage:true});await page.setViewportSize({width:390,height:844});await expect(workspace.getByRole('button',{name:'Hide panel »',exact:true})).toBeVisible();await workspace.getByRole('button',{name:'Hide panel »',exact:true}).click();await expect(canvas).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(errors).toEqual([])
 })
+
+test('editor chrome uses Grimoire colours and the tool rail fits without scrolling', async ({page}) => {
+ await page.goto('/')
+ await page.getByRole('button',{name:'Map editor',exact:true}).click()
+ const workspace=page.locator('.dungeon-builder:visible')
+ const colour='rgb(23, 20, 43)'
+ await expect(page.getByRole('banner',{name:'Application bar'})).toHaveCSS('background-color',colour)
+ await expect(page.getByRole('region',{name:'Session bar'})).toHaveCSS('background-color',colour)
+ await expect(workspace.locator('.workspace-inspector')).toHaveCSS('background-color',colour)
+ for(const slot of [1,2,3,4,5,6]){
+  await expect(workspace.locator(`.dock-${slot}`)).toHaveCSS('background-color',colour)
+ }
+ const rail=workspace.locator('.dock-4')
+ for(const [width,height] of [[1440,900],[1280,720],[390,640],[900,450]]){
+  await page.setViewportSize({width,height})
+  await expect.poll(()=>rail.evaluate(element=>{
+   const bounds=element.getBoundingClientRect()
+   return element.scrollHeight<=element.clientHeight+1 && element.scrollWidth<=element.clientWidth+1 &&
+     [...element.querySelectorAll('button')].every(button=>{
+      const rect=button.getBoundingClientRect()
+      return rect.width>0 && rect.height>0 && rect.top>=bounds.top && rect.bottom<=bounds.bottom &&
+        rect.left>=bounds.left && rect.right<=bounds.right
+     })
+  })).toBe(true)
+ }
+ await page.setViewportSize({width:1440,height:900})
+ await rail.getByRole('button',{name:'Wall tools',exact:true}).click()
+ await expect(page.getByRole('menu',{name:'Wall tools'})).toHaveCSS('background-color','rgb(33, 27, 56)')
+})
